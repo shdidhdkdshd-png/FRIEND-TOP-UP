@@ -58,7 +58,8 @@ const PRODUCTS = [
   { key: 'wl',  view: 'wlView',  hash: 'weekly-lite',      grid: 'wlPkGrid',  img: 'wl' },
   { key: 'lu',  view: 'luView',  hash: 'level-up-pass',    grid: 'luPkGrid',  img: 'lu' },
   { key: 'in',  view: 'inView',  hash: 'indonesia-server', grid: 'inPkGrid',  img: 'in' },
-  { key: 'uc',  view: 'ucView',  hash: 'uid-checker',      grid: null,        img: 'uc' }
+  { key: 'uc',  view: 'ucView',  hash: 'uid-checker',      grid: null,        img: 'uc' },
+  { key: 'ef',  view: 'efView',  hash: 'e-football',       grid: 'efPkGrid',  img: 'ef' }
 ];
 
 const IMAGES = {
@@ -70,6 +71,7 @@ const IMAGES = {
   lu:       { file: 'LEVEL UP PASS.jpg',      prefix: 'img-lu' },
   in:       { file: 'INDONESIA SERVER.jpg',   prefix: 'img-in' },
   uc:       { file: 'uid checker.jpg',        prefix: 'img-uc' },
+  ef:       { file: 'E FOOTBALL.jpg',         prefix: 'img-ef' },
   pop:      { file: 'Notification.jpg',       prefix: 'img-pop' }
 };
 const IMG_KEYS = Object.keys(IMAGES);
