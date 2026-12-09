@@ -3,7 +3,9 @@
   "ffBanner": null,
   "banners": null,
   "quick": null,
-  "images": null,
+  "images": {
+    "uc": "img-uc-1796852777358.png"
+  },
   "prod": null,
   "texts": null
 }
