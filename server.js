@@ -317,12 +317,16 @@ function publicPayment(p) {
 // ===== Admin দিয়ে বদলানো যায় এমন পেমেন্ট মাধ্যম =====
 // UddoktaPay মাধ্যম (bKash/Nagad/Rocket/Upay): চেকআউট-v2 দিয়ে অটো পেমেন্ট হয়;
 // আসলে কোন গেটওয়ে চালু থাকবে সেটা UddoktaPay ড্যাশবোর্ডে ঠিক হয়।
-// Manual মাধ্যম (যেমন Binance USDT): কাস্টমার TrxID দেয়, অ্যাডমিন যাচাই করে Approve করে।
+// Manual মাধ্যম (Binance USDT): কাস্টমার TrxID দেয়, অ্যাডমিন যাচাই করে Approve করে।
+// প্রতিটি মাধ্যমের আসল লোগো ছবি repo-তেই থাকে (bkash.png, nagad.png, rocket.png, upay.png, binance.png)।
+const METHOD_LABELS = { bkash: 'bKash Live Payment', nagad: 'Nagad Personal', rocket: 'Rocket Personal', upay: 'Upay Personal', binance: 'Binance Payment' };
+const METHOD_LOGOS = { bkash: '/bkash.png', nagad: '/nagad.png', rocket: '/rocket.png', upay: '/upay.png', binance: '/binance.png' };
 const DEFAULT_PAYMENT_METHODS = [
-  { id: 'bkash', name: 'bKash', type: 'uddoktapay', enabled: true, details: '', instructions: 'bKash দিয়ে পেমেন্ট করুন' },
-  { id: 'nagad', name: 'Nagad', type: 'uddoktapay', enabled: true, details: '', instructions: 'Nagad দিয়ে পেমেন্ট করুন' },
-  { id: 'rocket', name: 'Rocket', type: 'uddoktapay', enabled: true, details: '', instructions: 'Rocket দিয়ে পেমেন্ট করুন' },
-  { id: 'upay', name: 'Upay', type: 'uddoktapay', enabled: true, details: '', instructions: 'Upay দিয়ে পেমেন্ট করুন' }
+  { id: 'bkash', name: 'bKash', label: 'bKash Live Payment', type: 'uddoktapay', enabled: true, details: '', instructions: 'bKash দিয়ে পেমেন্ট করুন', logo: '/bkash.png' },
+  { id: 'nagad', name: 'Nagad', label: 'Nagad Personal', type: 'uddoktapay', enabled: true, details: '', instructions: 'Nagad দিয়ে পেমেন্ট করুন', logo: '/nagad.png' },
+  { id: 'rocket', name: 'Rocket', label: 'Rocket Personal', type: 'uddoktapay', enabled: true, details: '', instructions: 'Rocket দিয়ে পেমেন্ট করুন', logo: '/rocket.png' },
+  { id: 'upay', name: 'Upay', label: 'Upay Personal', type: 'uddoktapay', enabled: true, details: '', instructions: 'Upay দিয়ে পেমেন্ট করুন', logo: '/upay.png' },
+  { id: 'binance', name: 'Binance', label: 'Binance Payment', type: 'manual', enabled: true, details: '', instructions: 'Binance থেকে USDT পাঠান, তারপর Transaction Hash দিন', logo: '/binance.png' }
 ];
 const MAX_PAYMENT_METHODS = 20;
 function getPaymentMethods() {
@@ -343,14 +347,25 @@ function cleanPaymentMethod(m) {
   if (!type) throw new Error('ধরন ঠিক নেই (uddoktapay / manual)');
   const id = String(m.id || '').trim().toLowerCase();
   if (id && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error('আইডি ঠিক নেই');
+  const logo = String(m.logo || '').trim();
+  const label = String(m.label || '').trim().slice(0, 80) || name;
   return {
     id: id || null,
     name: name,
+    label: label,
     type: type,
     enabled: m.enabled !== false,
     details: String(m.details || '').trim().slice(0, 500),
-    instructions: String(m.instructions || '').trim().slice(0, 1000)
+    instructions: String(m.instructions || '').trim().slice(0, 1000),
+    logo: /^\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|webp|svg)$/.test(logo) ? logo : ''
   };
+}
+// ডিসপ্লে লেবেল/লোগো যোগ করে (পুরনো সেভ করা তালিকাতেও নতুন লেবেল/লোগো দেখায়)
+function withMethodDisplay(m) {
+  const out = Object.assign({}, m);
+  out.label = out.label || METHOD_LABELS[out.id] || out.name;
+  out.logo = out.logo || METHOD_LOGOS[out.id] || '';
+  return out;
 }
 function sanitizePaymentMethods(list) {
   if (!Array.isArray(list)) return null;
@@ -985,7 +1000,8 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'GET' && pathname === '/api/payment-methods') {
       const list = getPaymentMethods().filter(function (m) { return m.enabled; }).map(function (m) {
-        return { id: m.id, name: m.name, type: m.type, details: m.details || '', instructions: m.instructions || '' };
+        const d = withMethodDisplay(m);
+        return { id: d.id, name: d.name, label: d.label, logo: d.logo, type: d.type, details: d.details || '', instructions: d.instructions || '' };
       });
       return sendJson(res, 200, { methods: list });
     }
@@ -1129,7 +1145,7 @@ async function handleApi(req, res, pathname) {
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/payment-methods') {
-      return sendJson(res, 200, { methods: getPaymentMethods() });
+      return sendJson(res, 200, { methods: getPaymentMethods().map(withMethodDisplay) });
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/payment-methods') {
@@ -1155,7 +1171,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 400, { error: 'ভুল কাজ' });
       }
       await commit(Object.assign({}, config, { paymentMethods: list }), 'Update payment methods', [], []);
-      return sendJson(res, 200, { methods: list });
+      return sendJson(res, 200, { methods: list.map(withMethodDisplay) });
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/payments/approve') {

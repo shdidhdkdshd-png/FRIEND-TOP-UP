@@ -258,6 +258,10 @@ main.sm{max-width:520px;padding:0}
 .pm-form .inp,.pm-form .ta{width:100%}
 .pm-chk{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:var(--tx)}
 .pm-btns{display:flex;gap:6px;flex-shrink:0}
+.pm-av{width:44px;height:44px;border-radius:12px;background:#fff;border:1px solid var(--bd);display:grid;place-items:center;flex-shrink:0;overflow:hidden}
+.pm-av img{max-width:38px;max-height:38px;object-fit:contain;display:block}
+.pm-tgl{padding:7px 12px;border-radius:999px;border:1.5px solid var(--bd);background:#f1f5f9;color:#64748b;font-weight:800;font-size:12.5px;cursor:pointer;font-family:inherit}
+.pm-tgl.on{background:#dcfce7;border-color:#86efac;color:#15803d}
 .u-act{display:flex;gap:8px;margin:-2px 0 10px}
 </style>
 </head>
@@ -483,6 +487,7 @@ function brandLogo(m){
   return {mark:String((m&&m.name)||'?').trim().slice(0,2).toUpperCase()||'?',bg:BRAND_FALLBACK[h%BRAND_FALLBACK.length]};
 }
 function logoBadge(m){
+  if(m&&m.logo) return '<span class="pm-av"><img src="'+esc(m.logo)+'" alt="'+esc(m.label||m.name)+'"></span>';
   var lg=brandLogo(m);
   return '<span class="u-av" style="background:'+lg.bg+';'+(lg.fg?'color:'+lg.fg+';':'')+'border-radius:12px;font-weight:900;font-size:16px">'+esc(lg.mark)+'</span>';
 }
@@ -495,6 +500,7 @@ async function renderPayMethods(root){
   function q(s){ return wrap.querySelector(s); }
   function fillForm(m){
     q('#pmName').value=m?m.name:'';
+    q('#pmLabel').value=m?(m.label||''):'';
     q('#pmType').value=m?m.type:'uddoktapay';
     q('#pmDetails').value=(m&&m.details)||'';
     q('#pmInstr').value=(m&&m.instructions)||'';
@@ -510,7 +516,8 @@ async function renderPayMethods(root){
   }
   function draw(){
     var formHtml='<div class="pm-form">'
-      +'<input class="inp" id="pmName" placeholder="নাম (যেমন: Binance USDT)" maxlength="60">'
+      +'<input class="inp" id="pmName" placeholder="নাম (যেমন: Binance)" maxlength="60">'
+      +'<input class="inp" id="pmLabel" placeholder="Label — কার্ডে যা দেখাবে (যেমন: Binance Payment)" maxlength="80">'
       +'<select class="inp" id="pmType"><option value="uddoktapay">UddoktaPay (অটো)</option><option value="manual">Manual</option></select>'
       +'<input class="inp" id="pmDetails" placeholder="Details — নম্বর / ওয়ালেট ঠিকানা (ম্যানুয়ালের জন্য)" maxlength="500">'
       +'<textarea class="ta" id="pmInstr" placeholder="Instructions — কাস্টমারকে কী করতে হবে" maxlength="1000"></textarea>'
@@ -519,9 +526,9 @@ async function renderPayMethods(root){
       +'</div>';
     var rows=cur.map(function(m){
       return '<div class="u-row">'+logoBadge(m)
-        +'<span class="u-inf"><b>'+esc(m.name)+'</b><small>'+(m.type==='manual'?'Manual':'UddoktaPay (অটো)')+' · '+(m.enabled?'চালু':'বন্ধ')+'</small>'
+        +'<span class="u-inf"><b>'+esc(m.label||m.name)+'</b><small>'+(m.type==='manual'?'Manual':'UddoktaPay (অটো)')+' · '+(m.enabled?'চালু':'বন্ধ')+'</small>'
         +(m.details?'<small>'+esc(m.details)+'</small>':'')+(m.instructions?'<small>'+esc(m.instructions)+'</small>':'')+'</span>'
-        +'<span class="pm-btns"><button type="button" class="ib" data-tgl="'+esc(m.id)+'" title="চালু/বন্ধ">'+icon(m.enabled?'eye':'eyeoff')+'</button>'
+        +'<span class="pm-btns"><button type="button" class="pm-tgl '+(m.enabled?'on':'')+'" data-tgl="'+esc(m.id)+'" title="চালু/বন্ধ করুন">'+(m.enabled?'চালু':'বন্ধ')+'</button>'
         +'<button type="button" class="ib" data-edt="'+esc(m.id)+'" title="Edit">'+icon('pen')+'</button>'
         +'<button type="button" class="ib" data-del="'+esc(m.id)+'" title="Delete">'+icon('trash')+'</button></span></div>';
     }).join('');
@@ -531,7 +538,7 @@ async function renderPayMethods(root){
     q('#pmSave').onclick=async function(){
       var name=q('#pmName').value.trim();
       if(!name){ toast('মাধ্যমের নাম দিন','bad'); return; }
-      var payload={name:name,type:q('#pmType').value,details:q('#pmDetails').value.trim(),instructions:q('#pmInstr').value.trim(),enabled:q('#pmEnabled').checked};
+      var payload={name:name,label:q('#pmLabel').value.trim(),type:q('#pmType').value,details:q('#pmDetails').value.trim(),instructions:q('#pmInstr').value.trim(),enabled:q('#pmEnabled').checked};
       try{
         if(editing) await api('/api/admin/payment-methods',{action:'update',id:editing,patch:payload});
         else await api('/api/admin/payment-methods',{action:'add',method:payload});

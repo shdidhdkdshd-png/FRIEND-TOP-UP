@@ -879,14 +879,26 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .am-hrow small{display:block;color:var(--mu);font-size:11px;margin-top:2px;word-break:break-all}
 .am-hrow .st{margin-left:auto;font-weight:800;white-space:nowrap}
 .am-hrow .st.ok{color:#16a34a}.am-hrow .st.pend{color:#d97706}.am-hrow .st.err{color:#dc2626}
-.am-meth{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}
-.am-mb{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1.5px solid var(--bd);background:#fff;font-family:inherit;cursor:pointer;text-align:left;transition:.15s;min-width:0}
+.am-co{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:#fff}
+.am-co b{font-size:15px;color:var(--tx);display:block}
+.am-co small{display:block;font-size:11px;color:var(--mu);margin-top:1px}
+.am-co-amt{font-size:19px;font-weight:900;color:var(--tx);white-space:nowrap}
+.am-co-amt small{font-size:12px;color:var(--mu);font-weight:700}
+.am-tabs{display:flex;gap:8px;margin-top:12px}
+.am-tab{flex:1;padding:9px 6px;border-radius:12px;border:1.5px solid var(--bd);background:#fff;font-family:inherit;font-size:13.5px;font-weight:800;color:var(--tx);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+.am-tab.on{border-color:var(--v);color:var(--v);background:#eaf1ff}
+.am-meth{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+.am-mb{display:flex;flex-direction:column;align-items:center;padding:12px 8px 10px;border-radius:14px;border:1.5px solid var(--bd);background:#fff;font-family:inherit;cursor:pointer;text-align:center;transition:.15s;min-width:0}
 .am-mb.on{border-color:var(--v);background:#eaf1ff;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 .am-mb:active{transform:scale(.97)}
-.am-logo{width:40px;height:40px;flex-shrink:0;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:900;font-size:16px}
-.am-mtx{flex:1;min-width:0}
-.am-mtx b{display:block;font-size:14.5px;color:var(--tx)}
-.am-mtx small{display:block;font-size:11.5px;color:var(--mu);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.am-logo{height:56px;display:flex;align-items:center;justify-content:center}
+.am-logo img{max-height:54px;max-width:128px;object-fit:contain;display:block}
+.am-logo-fb{width:44px;height:44px;flex-shrink:0;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:900;font-size:16px}
+.am-mtx{margin-top:8px;min-width:0;width:100%}
+.am-mtx b{display:block;font-size:13.5px;line-height:1.35;color:var(--tx);word-wrap:break-word}
+.am-cancel{display:block;text-align:center;margin-top:14px;font-size:13px;font-weight:700;color:var(--v);text-decoration:underline;cursor:pointer}
+.am-foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--bd);font-size:12.5px;color:var(--mu)}
+.am-foot a{color:var(--v);font-weight:700;text-decoration:none}
 .am-minfo{margin-top:12px;padding:12px 14px;border-radius:12px;background:#f6f9ff;border:1px solid var(--bd);font-size:13px;color:var(--tx)}
 .am-minfo p{margin:6px 0 0;color:var(--mu);word-break:break-all}
 .am-minfo p b{color:var(--tx)}
@@ -1811,6 +1823,11 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 
   <section class="am-box" id="amMethBox">
     <div class="am-h"><span class="ic"><svg class="i"><use href="#wal"/></svg></span><span><b>পেমেন্ট মাধ্যম</b><small>যেভাবে টাকা পাঠাবেন সিলেক্ট করুন</small></span></div>
+    <div class="am-co"><span><b>Friend Top-Up</b><small>পেমেন্ট চেকআউট</small></span><span class="am-co-amt"><span id="amCoAmt">0</span> <small>BDT</small></span></div>
+    <div class="am-tabs">
+      <button type="button" class="am-tab on" data-tab="all">সব পদ্ধতি</button>
+      <button type="button" class="am-tab" data-tab="mobile">মোবাইল ব্যাংকিং</button>
+    </div>
     <div class="am-meth" id="amMeth">লোড হচ্ছে…</div>
     <div class="am-minfo" id="amMinfo" hidden></div>
     <div class="am-tx" id="amTxWrap" hidden>
@@ -1829,6 +1846,8 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
     <div class="am-ok"><svg class="i"><use href="#chk"/></svg>টাকা সরাসরি আপনার ওয়ালেটে যোগ হবে</div>
     <div class="am-lg" id="amLg"><svg class="i"><use href="#user"/></svg>টাকা যোগ করতে আগে লগইন করুন</div>
     <button class="am-go" type="button" id="amGo"><svg class="i"><use href="#shield"/></svg><span id="amGoTx">Add Money Securely</span><svg class="i"><use href="#arr"/></svg></button>
+    <a class="am-cancel" href="#" id="amCancel">বাতিল করে মার্চেন্টে ফিরে যান</a>
+    <div class="am-foot"><span><svg class="i"><use href="#head"/></svg> সাপোর্ট</span><a href="#" data-link="telegram-group">Telegram-এ মেসেজ দিন</a></div>
   </section>
 
   <section class="am-box" id="amHistBox" hidden>
@@ -3813,29 +3832,41 @@ setInterval(fetchFreshAccountConfig, 15000);
   };
   function ui(){
     $('amLg').style.display=loggedIn?'none':'flex';
-    $('amGoTx').textContent=loggedIn?'Add Money Securely':'Login';
+    updatePayBtn();
     if(selMeth) updateMethUI();
   }
   ui();
   if(loggedIn) window.refreshWalletBalance();
 
-  // ---- পেমেন্ট মাধ্যম: ব্র্যান্ড লোগো (ইনলাইন ব্যাজ, কোনো ছবি ফাইল নয়) ----
-  // bKash গোলাপি, Nagad কমলা, Rocket বেগুনি, Upay নীল — বাকিগুলোর জন্য নামের অক্ষর + রং
-  var BRAND_LOGO={
-    bkash:{mark:'bK',bg:'#E2136E'},
-    nagad:{mark:'N',bg:'#F6921E'},
-    rocket:{mark:'R',bg:'#8C3494'},
-    upay:{mark:'U',bg:'#0D56A3'},
-    binance:{mark:'B',bg:'#F0B90B',fg:'#1a1a1a'},
-    usdt:{mark:'T',bg:'#26A17B'}
-  };
+  // ---- পেমেন্ট মাধ্যম: আসল ব্র্যান্ড লোগো (ছবি ফাইল) ----
+  // লোগো সার্ভার থেকে আসে (m.logo: /bkash.png ...); কাস্টম মাধ্যমের জন্য অক্ষর-ব্যাজ ফলব্যাক
   var BRAND_FALLBACK=['#2563eb','#0ea5e9','#059669','#d97706','#dc2626','#7c3aed','#db2777','#0891b2'];
   function brandLogo(m){
-    var key=String((m&&(m.id||m.name))||'').toLowerCase(), found=null;
-    Object.keys(BRAND_LOGO).forEach(function(k){ if(!found&&key.indexOf(k)!==-1) found=BRAND_LOGO[k]; });
-    if(found) return found;
+    var key=String((m&&(m.id||m.name))||'').toLowerCase();
     var h=0; for(var i=0;i<key.length;i++) h=(h*31+key.charCodeAt(i))>>>0;
     return {mark:String((m&&m.name)||'?').trim().slice(0,2).toUpperCase()||'?',bg:BRAND_FALLBACK[h%BRAND_FALLBACK.length]};
+  }
+  function methodLogoHtml(m){
+    if(m&&m.logo) return '<span class="am-logo"><img src="'+escHtml(m.logo)+'" alt="'+escHtml(m.label||m.name)+'" loading="lazy"></span>';
+    var lg=brandLogo(m);
+    return '<span class="am-logo"><span class="am-logo-fb" style="background:'+lg.bg+'">'+escHtml(lg.mark)+'</span></span>';
+  }
+  function methodLabel(m){ return (m&&(m.label||m.name))||''; }
+  var methods=[], selMeth=null, methTab='all';
+  var MOBILE_IDS=['bkash','nagad','rocket','upay'];
+  function visibleMethods(){
+    if(methTab==='mobile') return methods.filter(function(m){ return m.type==='uddoktapay' && MOBILE_IDS.indexOf(m.id)!==-1; });
+    return methods;
+  }
+  function curAmount(){ var v=parseInt(($('amInp')||{value:''}).value,10); return (!v||v<0)?0:v; }
+  function updatePayBtn(){
+    var amtEl=$('amCoAmt'); if(amtEl) amtEl.textContent=String(curAmount());
+    var goTx=$('amGoTx'); if(!goTx) return;
+    if(!loggedIn){ goTx.textContent='Login'; return; }
+    if(!selMeth){ goTx.textContent='Add Money Securely'; return; }
+    if(selMeth.type==='manual'){ goTx.textContent='Submit Request'; return; }
+    var amt=curAmount();
+    goTx.textContent=amt>0?amt+' BDT পেমেন্ট করুন':'Add Money Securely';
   }
   var methods=[], selMeth=null;
   function loadMethods(){
@@ -3848,17 +3879,20 @@ setInterval(fetchFreshAccountConfig, 15000);
   }
   function renderMethods(){
     var box=$('amMeth'); if(!box) return;
+    var vis=visibleMethods();
     if(!methods.length){
       box.innerHTML='<p style="color:var(--mu);font-size:13px">কোনো পেমেন্ট মাধ্যম চালু নেই, পরে চেষ্টা করুন</p>';
       selMeth=null; updateMethUI(); return;
     }
-    if(!selMeth||!methods.some(function(m){return m.id===selMeth.id;})){
-      selMeth=methods.filter(function(m){return m.type==='uddoktapay';})[0]||methods[0];
+    if(!vis.length){
+      box.innerHTML='<p style="color:var(--mu);font-size:13px">এই ট্যাবে কোনো মাধ্যম নেই</p>';
+      updateMethUI(); return;
     }
-    box.innerHTML=methods.map(function(m){
-      var lg=brandLogo(m);
-      var note=m.instructions?m.instructions:(m.type==='manual'?'ম্যানুয়াল':'অটো পেমেন্ট');
-      return '<button type="button" class="am-mb'+(selMeth.id===m.id?' on':'')+'" data-id="'+escHtml(m.id)+'"><span class="am-logo" style="background:'+lg.bg+';'+(lg.fg?'color:'+lg.fg+';':'')+'">'+escHtml(lg.mark)+'</span><span class="am-mtx"><b>'+escHtml(m.name)+'</b><small>'+escHtml(note)+'</small></span></button>';
+    if(!selMeth||!vis.some(function(m){return m.id===selMeth.id;})){
+      selMeth=vis.filter(function(m){return m.type==='uddoktapay';})[0]||vis[0];
+    }
+    box.innerHTML=vis.map(function(m){
+      return '<button type="button" class="am-mb'+(selMeth.id===m.id?' on':'')+'" data-id="'+escHtml(m.id)+'">'+methodLogoHtml(m)+'<span class="am-mtx"><b>'+escHtml(methodLabel(m))+'</b></span></button>';
     }).join('');
     updateMethUI();
   }
@@ -3877,7 +3911,7 @@ setInterval(fetchFreshAccountConfig, 15000);
       tx.hidden=true;
     }
     var goTx=$('amGoTx');
-    if(goTx&&loggedIn) goTx.textContent=selMeth.type==='manual'?'Submit Request':'Add Money Securely';
+    if(goTx&&loggedIn) updatePayBtn();
   }
   (function(){
     var box=$('amMeth'); if(!box) return;
@@ -3888,6 +3922,15 @@ setInterval(fetchFreshAccountConfig, 15000);
       if(!m) return;
       selMeth=m; renderMethods();
     });
+  })();
+  (function(){
+    var tabs=document.querySelectorAll('.am-tab');
+    tabs.forEach(function(t){ t.addEventListener('click',function(){
+      methTab=t.getAttribute('data-tab')||'all';
+      tabs.forEach(function(x){ x.classList.toggle('on',x===t); });
+      renderMethods();
+    }); });
+    var cx=$('amCancel'); if(cx) cx.addEventListener('click',function(e){ e.preventDefault(); location.hash=''; });
   })();
   loadMethods();
 
@@ -3919,8 +3962,8 @@ setInterval(fetchFreshAccountConfig, 15000);
 
   var inp=$('amInp'), qk=[].slice.call(document.querySelectorAll('#amQk button'));
   function mark(){ qk.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===inp.value); }); }
-  inp.addEventListener('input',function(){ inp.value=inp.value.replace(/[^0-9]/g,''); mark(); });
-  qk.forEach(function(b){ b.onclick=function(){ inp.value=b.getAttribute('data-v'); mark(); }; });
+  inp.addEventListener('input',function(){ inp.value=inp.value.replace(/[^0-9]/g,''); mark(); updatePayBtn(); });
+  qk.forEach(function(b){ b.onclick=function(){ inp.value=b.getAttribute('data-v'); mark(); updatePayBtn(); }; });
   $('amGo').onclick=function(){
     if(!loggedIn){ location.hash='login'; return; }
     if(!selMeth){ toast('পেমেন্ট মাধ্যম সিলেক্ট করুন'); return; }
@@ -3928,7 +3971,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!amt||amt<MIN){ toast('কমপক্ষে '+MIN+' ৳ লিখুন'); inp.focus(); return; }
     if(amt>MAX){ toast('সর্বোচ্চ '+MAX+' ৳ যোগ করা যাবে'); inp.focus(); return; }
     var btn=$('amGo');
-    function resetGo(){ btn.disabled=false; $('amGoTx').textContent=selMeth.type==='manual'?'Submit Request':'Add Money Securely'; }
+    function resetGo(){ btn.disabled=false; updatePayBtn(); }
     if(selMeth.type==='manual'){
       var tx=$('amTxInp').value.trim();
       if(tx.length<4){ toast('সঠিক Transaction ID / Hash দিন'); $('amTxInp').focus(); return; }
