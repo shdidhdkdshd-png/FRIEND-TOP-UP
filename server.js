@@ -71,7 +71,8 @@ const PRODUCTS = [
   { key: 'in',  view: 'inView',  hash: 'indonesia-server', grid: 'inPkGrid',  img: 'in' },
   { key: 'uc',  view: 'ucView',  hash: 'uid-checker',      grid: null,        img: 'uc' },
   { key: 'ef',  view: 'efView',  hash: 'e-football',       grid: 'efPkGrid',  img: 'ef' },
-  { key: 'tk',  view: 'tkView',  hash: 'tiktok-coin',      grid: 'tkPkGrid',  img: 'tk' }
+  { key: 'tk',  view: 'tkView',  hash: 'tiktok-coin',      grid: 'tkPkGrid',  img: 'tk' },
+  { key: 'imo', view: 'imoView', hash: 'imo-diamonds',      grid: 'imoPkGrid', img: 'imo' }
 ];
 
 const IMAGES = {
@@ -85,6 +86,7 @@ const IMAGES = {
   uc:       { file: 'uid checker.jpg',        prefix: 'img-uc' },
   ef:       { file: 'E FOOTBALL.jpg',         prefix: 'img-ef' },
   tk:       { file: 'TIKTOK COIN.jpg',        prefix: 'img-tk' },
+  imo:      { file: 'IMO DIAMONDS.jpg',       prefix: 'img-imo' },
   pop:      { file: 'Notification.jpg',       prefix: 'img-pop' }
 };
 const IMG_KEYS = Object.keys(IMAGES);
@@ -650,8 +652,19 @@ function esc(s) {
 function packagesHtml(list) {
   return list.map(function (p) {
     return '        <button type="button" class="pk" data-name="' + esc(p.name) + '" data-price="' + esc(p.price) +
-      '"><span>' + esc(p.label) + '</span><b>BDT ' + esc(p.price) + '</b></button>';
+      '"><span>' + esc(p.label) + '</span><b>BDT ' + esc(p.price) + pkIcon(p.name) + '</b></button>';
   }).join('\n');
+}
+
+// Small inline SVG shown beside the price of coin/diamond packages.
+// Kept identical to the static markup in FFX.html so admin-regenerated
+// grids look the same as the shipped ones.
+const COIN_SVG = '<svg class="pk-ic coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#fbbf24" stroke="#b45309" stroke-width="1"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#d97706" stroke-width="1.6"/><path d="M8 8.5 A 7.5 7.5 0 0 1 13 5.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></svg>';
+const GEM_SVG = '<svg class="pk-ic gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L19 8 L12 22 L5 8 Z" fill="#60a5fa"/><path d="M12 2 L19 8 L12 8 Z" fill="#dbeafe"/><path d="M12 2 L5 8 L12 8 Z" fill="#93c5fd"/><path d="M12 8 L19 8 L12 22 Z" fill="#3b82f6"/><path d="M12 8 L5 8 L12 22 Z" fill="#2563eb"/></svg>';
+function pkIcon(name) {
+  if (/Coins/i.test(name || '')) return COIN_SVG;
+  if (/Diamonds/i.test(name || '')) return GEM_SVG;
+  return '';
 }
 
 function unesc(s) { return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'); }
