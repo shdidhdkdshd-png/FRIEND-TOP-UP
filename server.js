@@ -8,6 +8,13 @@ const zlib = require('zlib');
 const GOOGLE_CLIENT_ID = (process.env['GOOGLE-CLIENT-ID'] || process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env['GOOGLE-CLIENT-SECRET'] || process.env.GOOGLE_CLIENT_SECRET || '').trim();
 
+// ===== UddoktaPay (Add Money) =====
+const UDDOKTAPAY_API_KEY = (process.env.UDDOKTAPAY_API_KEY || '').trim();
+const UDDOKTAPAY_BASE_URL = (process.env.UDDOKTAPAY_BASE_URL || 'https://friendtopup.paymently.io').trim().replace(/\/$/, '');
+const SITE_URL = 'https://friend-top-up-xcr7.onrender.com';
+const AM_MIN = 10;
+const AM_MAX = 100000;
+
 const GH_TOKEN = process.env['FFX-G'] || process.env.FFX_G || '';
 const GH_REPO = (process.env['FFX-REPO'] || process.env.FFX_REPO || process.env.RENDER_GIT_REPO_SLUG || '').trim();
 const GH_BRANCH = (process.env['FFX-BRANCH'] || process.env.FFX_BRANCH || 'ffx-data').trim();
@@ -93,7 +100,7 @@ const TEXTS = [
   { id: 'playUrl', label: 'Google Play link', def: '', max: 300, url: true }
 ];
 
-function emptyCfg() { return { logo: null, ffBanner: null, banners: null, quick: null, images: null, prod: null, texts: null }; }
+function emptyCfg() { return { logo: null, ffBanner: null, banners: null, quick: null, images: null, prod: null, texts: null, paymentMethods: null }; }
 let config = emptyCfg();
 function imgGet(c, k) { return (k === 'logo' || k === 'ffBanner') ? c[k] : ((c.images && c.images[k]) || null); }
 function imgSet(next, k, v) {
@@ -204,6 +211,10 @@ function loadLocal() {
       config.banners = b.length ? b : null;
     }
     if (j.quick) config.quick = sanitizeQuick(j.quick);
+    if (Array.isArray(j.paymentMethods)) {
+      const pm = sanitizePaymentMethods(j.paymentMethods);
+      if (pm) config.paymentMethods = pm;
+    }
   } catch (e) {}
   cfgVersion++;
   renderCache = null;
@@ -255,6 +266,167 @@ function saveUsersRemote() {
   if (USE_GH && storage.ok) {
     enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
   }
+}
+
+// ===== Add Money পেমেন্টের লেজার (UddoktaPay) =====
+const PAYMENTS_FILE = path.join(DATA_DIR, 'payments.json');
+let payments = [];
+function loadPayments() {
+  payments = [];
+  try {
+    const j = JSON.parse(fs.readFileSync(PAYMENTS_FILE, 'utf8'));
+    if (Array.isArray(j.payments)) payments = j.payments.filter(function (p) { return p && typeof p.invoice_id === 'string'; }).slice(0, 1000);
+  } catch (e) {}
+}
+function savePaymentsLocal() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PAYMENTS_FILE + '.tmp', JSON.stringify({ payments: payments }, null, 2));
+    fs.renameSync(PAYMENTS_FILE + '.tmp', PAYMENTS_FILE);
+  } catch (e) {}
+}
+function savePaymentsRemote() {
+  if (USE_GH && storage.ok) {
+    enqueue(function () { return ghPut(GH_DIR + '/payments.json', Buffer.from(JSON.stringify({ payments: payments }, null, 2)), 'Update payments'); }).catch(function () {});
+  }
+}
+function savePayments() { savePaymentsLocal(); savePaymentsRemote(); }
+function findUserBySub(sub) {
+  if (!sub) return null;
+  return users.filter(function (x) { return x.sub === sub; })[0] || null;
+}
+function findUserByEmail(email) {
+  if (!email) return null;
+  return users.filter(function (x) { return (x.email || '').toLowerCase() === String(email).toLowerCase(); })[0] || null;
+}
+function userBalance(u) {
+  if (!u) return 0;
+  const b = Number(u.balance);
+  return Number.isFinite(b) && b > 0 ? b : 0;
+}
+function publicPayment(p) {
+  return {
+    invoice_id: p.invoice_id || '', transaction_id: p.transaction_id || '',
+    amount: p.amount || 0, method: p.method || '', method_id: p.method_id || '',
+    source: p.source || 'uddoktapay', sender_number: p.sender_number || '',
+    status: p.status || 'PENDING', date: p.date || 0,
+    name: p.name || '', email: p.email || ''
+  };
+}
+
+// ===== Admin দিয়ে বদলানো যায় এমন পেমেন্ট মাধ্যম =====
+// UddoktaPay মাধ্যম (bKash/Nagad/Rocket/Upay): চেকআউট-v2 দিয়ে অটো পেমেন্ট হয়;
+// আসলে কোন গেটওয়ে চালু থাকবে সেটা UddoktaPay ড্যাশবোর্ডে ঠিক হয়।
+// Manual মাধ্যম (যেমন Binance USDT): কাস্টমার TrxID দেয়, অ্যাডমিন যাচাই করে Approve করে।
+const DEFAULT_PAYMENT_METHODS = [
+  { id: 'bkash', name: 'bKash', type: 'uddoktapay', enabled: true, details: '', instructions: 'bKash দিয়ে পেমেন্ট করুন' },
+  { id: 'nagad', name: 'Nagad', type: 'uddoktapay', enabled: true, details: '', instructions: 'Nagad দিয়ে পেমেন্ট করুন' },
+  { id: 'rocket', name: 'Rocket', type: 'uddoktapay', enabled: true, details: '', instructions: 'Rocket দিয়ে পেমেন্ট করুন' },
+  { id: 'upay', name: 'Upay', type: 'uddoktapay', enabled: true, details: '', instructions: 'Upay দিয়ে পেমেন্ট করুন' }
+];
+const MAX_PAYMENT_METHODS = 20;
+function getPaymentMethods() {
+  if (Array.isArray(config.paymentMethods)) return config.paymentMethods;
+  return DEFAULT_PAYMENT_METHODS.map(function (m) { return Object.assign({}, m); });
+}
+function slugMethodId(name, taken) {
+  let base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'method';
+  let id = base, n = 2;
+  while (taken.indexOf(id) !== -1) { id = base + '-' + (n++); }
+  return id;
+}
+function cleanPaymentMethod(m) {
+  if (!m || typeof m !== 'object') throw new Error('পেমেন্ট মাধ্যমের তথ্য ঠিক নেই');
+  const name = String(m.name || '').trim().slice(0, 60);
+  if (!name) throw new Error('মাধ্যমের নাম দিন');
+  const type = m.type === 'uddoktapay' ? 'uddoktapay' : m.type === 'manual' ? 'manual' : null;
+  if (!type) throw new Error('ধরন ঠিক নেই (uddoktapay / manual)');
+  const id = String(m.id || '').trim().toLowerCase();
+  if (id && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error('আইডি ঠিক নেই');
+  return {
+    id: id || null,
+    name: name,
+    type: type,
+    enabled: m.enabled !== false,
+    details: String(m.details || '').trim().slice(0, 500),
+    instructions: String(m.instructions || '').trim().slice(0, 1000)
+  };
+}
+function sanitizePaymentMethods(list) {
+  if (!Array.isArray(list)) return null;
+  const out = [], seen = {};
+  list.slice(0, MAX_PAYMENT_METHODS).forEach(function (m) {
+    try {
+      const c = cleanPaymentMethod(m);
+      if (!c.id) c.id = slugMethodId(c.name, Object.keys(seen));
+      if (seen[c.id]) return;
+      seen[c.id] = 1;
+      out.push(c);
+    } catch (e) {}
+  });
+  return out;
+}
+function uddoktaHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'RT-UDDOKTAPAY-API-KEY': UDDOKTAPAY_API_KEY
+  };
+}
+async function uddoktaCheckout(payload) {
+  const r = await fetch(UDDOKTAPAY_BASE_URL + '/api/checkout-v2', {
+    method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!r.ok) throw new Error('checkout failed: ' + r.status);
+  return r.json();
+}
+async function uddoktaVerify(invoiceId) {
+  const r = await fetch(UDDOKTAPAY_BASE_URL + '/api/verify-payment', {
+    method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify({ invoice_id: invoiceId }),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!r.ok) throw new Error('verify failed: ' + r.status);
+  return r.json();
+}
+// verify করা COMPLETED পেমেন্ট ওয়ালেটে যোগ করে (invoice_id + transaction_id দিয়ে idempotent)
+function creditPayment(v, sess) {
+  if (!v || !v.invoice_id) return null;
+  const inv = String(v.invoice_id);
+  let p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+  if (p && p.status === 'COMPLETED') return p;
+  let u = null;
+  if (p) u = findUserBySub(p.sub) || findUserByEmail(p.email);
+  if (!u && sess) u = findUserBySub(sess.sub);
+  if (!u && v.metadata) {
+    const md = typeof v.metadata === 'string' ? (function () { try { return JSON.parse(v.metadata); } catch (e) { return {}; } })() : v.metadata;
+    if (md && md.email) u = findUserByEmail(md.email);
+  }
+  if (!p) {
+    if (!u) return null;
+    p = { invoice_id: inv, transaction_id: '', amount: Number(v.amount) || 0, method: '', sender_number: '', status: 'PENDING', date: Date.now(), sub: u.sub, email: u.email || '', name: u.name || '' };
+    payments.unshift(p);
+  }
+  const amt = Number(v.amount);
+  const creditAmt = Number.isFinite(amt) && amt > 0 ? amt : (p.amount || 0);
+  // একই transaction_id দিয়ে আগেই ক্রেডিট হয়ে থাকলে আর যোগ করবে না
+  const tx = String(v.transaction_id || p.transaction_id || '');
+  if (tx && payments.some(function (x) { return x !== p && x.status === 'COMPLETED' && String(x.transaction_id || '') === tx; })) {
+    p.status = 'COMPLETED'; p.transaction_id = tx; savePayments();
+    return p;
+  }
+  if (u && creditAmt > 0) {
+    u.balance = Math.round((userBalance(u) + creditAmt) * 100) / 100;
+    saveUsersLocal();
+    saveUsersRemote();
+  }
+  p.status = 'COMPLETED';
+  p.amount = creditAmt;
+  p.transaction_id = tx;
+  p.method = v.payment_method || p.method || '';
+  p.sender_number = v.sender_number || p.sender_number || '';
+  savePayments();
+  return p;
 }
 
 const storage = { mode: USE_GH ? 'github' : 'local', ok: !USE_GH, error: null, repo: GH_REPO, branch: GH_BRANCH };
@@ -338,6 +510,7 @@ let retryTimer = null;
 async function initStorage() {
   loadLocal();
   loadUsers();
+  loadPayments();
   if (!USE_GH) return;
   if (!GH_REPO) {
     storage.ok = false;
@@ -381,6 +554,15 @@ async function initStorage() {
         shas[GH_DIR + '/users.json'] = uj.sha;
         fs.writeFileSync(USERS_FILE, Buffer.from(uj.content, 'base64').toString('utf8'));
         loadUsers();
+      }
+    } catch (e) {}
+    try {
+      const pr = await gh('GET', contentsUrl(GH_DIR + '/payments.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+      if (pr.ok) {
+        const pj = await pr.json();
+        shas[GH_DIR + '/payments.json'] = pj.sha;
+        fs.writeFileSync(PAYMENTS_FILE, Buffer.from(pj.content, 'base64').toString('utf8'));
+        loadPayments();
       }
     } catch (e) {}
     storage.ok = true;
@@ -580,7 +762,9 @@ function sendHome(req, res) {
     let raw = page.raw;
     let gz = page.gz;
     if (user) {
-      const s = raw.toString('utf8').split('window.__ffUser=null;').join('window.__ffUser=' + JSON.stringify(user).replace(/</g, '\\u003c') + ';');
+      const u = findUserBySub(user.sub);
+      const withBal = Object.assign({}, user, { balance: userBalance(u) });
+      const s = raw.toString('utf8').split('window.__ffUser=null;').join('window.__ffUser=' + JSON.stringify(withBal).replace(/</g, '\\u003c') + ';');
       raw = Buffer.from(s, 'utf8');
       gz = null;
       try { gz = zlib.gzipSync(raw); } catch (e) { gz = null; }
@@ -756,6 +940,7 @@ function currentView() {
     bannersCustom: !!config.banners,
     quick: config.quick || DEFAULT_QUICK,
     quickCustom: !!config.quick,
+    paymentMethods: getPaymentMethods(),
     maxBanners: MAX_BANNERS,
     storage: { mode: storage.mode, ok: storage.ok, error: storage.error, repo: storage.repo, branch: storage.branch },
     persistent: USE_GH || !!process.env.DATA_DIR
@@ -792,7 +977,99 @@ async function handleApi(req, res, pathname) {
     }
 
     if (req.method === 'GET' && pathname === '/api/me') {
-      return sendJson(res, 200, { user: readUserSession(req) });
+      const sess = readUserSession(req);
+      if (!sess) return sendJson(res, 200, { user: null });
+      const u = findUserBySub(sess.sub);
+      return sendJson(res, 200, { user: Object.assign({}, sess, { balance: userBalance(u) }) });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/payment-methods') {
+      const list = getPaymentMethods().filter(function (m) { return m.enabled; }).map(function (m) {
+        return { id: m.id, name: m.name, type: m.type, details: m.details || '', instructions: m.instructions || '' };
+      });
+      return sendJson(res, 200, { methods: list });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/addmoney/create') {
+      const sess = readUserSession(req);
+      if (!sess) return sendJson(res, 401, { error: 'লগইন করুন' });
+      if (!UDDOKTAPAY_API_KEY) return sendJson(res, 503, { error: 'পেমেন্ট সিস্টেম এখনও যুক্ত করা হয়নি' });
+      const body = await readJson(req, 4096);
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount < AM_MIN || amount > AM_MAX) return sendJson(res, 400, { error: 'অ্যামাউন্ট ' + AM_MIN + ' থেকে ' + AM_MAX + ' ৳-এর মধ্যে হতে হবে' });
+      const methodId = String(body.method_id || '').trim();
+      let methodName = '';
+      if (methodId) {
+        const mm = getPaymentMethods().filter(function (x) { return x.id === methodId && x.enabled; })[0];
+        if (!mm) return sendJson(res, 400, { error: 'পেমেন্ট মাধ্যম পাওয়া যায়নি বা বন্ধ আছে' });
+        if (mm.type === 'manual') return sendJson(res, 400, { error: 'এই মাধ্যম দিয়ে সরাসরি পেমেন্ট হয় না' });
+        methodName = mm.name;
+      }
+      const amt = Math.round(amount);
+      let ch;
+      try {
+        ch = await uddoktaCheckout({
+          full_name: sess.name || 'User',
+          email: sess.email || '',
+          amount: amt,
+          metadata: { email: sess.email || '', username: sess.name || '', purpose: 'add_money', preferred_method: methodId },
+          redirect_url: SITE_URL + '/addmoney/success',
+          cancel_url: SITE_URL + '/addmoney/cancel',
+          webhook_url: SITE_URL + '/api/webhook/uddoktapay',
+          return_type: 'GET'
+        });
+      } catch (e) {
+        return sendJson(res, 502, { error: 'পেমেন্ট শুরু করা যায়নি, একটু পরে আবার চেষ্টা করুন' });
+      }
+      if (!ch || !ch.payment_url || !ch.invoice_id) return sendJson(res, 502, { error: 'পেমেন্ট শুরু করা যায়নি, একটু পরে আবার চেষ্টা করুন' });
+      payments.unshift({ invoice_id: String(ch.invoice_id), transaction_id: '', amount: amt, method: methodName, method_id: methodId, source: 'uddoktapay', sender_number: '', status: 'PENDING', date: Date.now(), sub: sess.sub, email: sess.email || '', name: sess.name || '' });
+      if (payments.length > 1000) payments.length = 1000;
+      savePayments();
+      return sendJson(res, 200, { payment_url: ch.payment_url, invoice_id: String(ch.invoice_id) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/addmoney/manual') {
+      const sess = readUserSession(req);
+      if (!sess) return sendJson(res, 401, { error: 'লগইন করুন' });
+      const body = await readJson(req, 4096);
+      const methodId = String(body.method_id || '').trim();
+      const amount = Number(body.amount);
+      const txid = String(body.transaction_id || '').trim();
+      if (!Number.isFinite(amount) || amount < AM_MIN || amount > AM_MAX) return sendJson(res, 400, { error: 'অ্যামাউন্ট ' + AM_MIN + ' থেকে ' + AM_MAX + ' ৳-এর মধ্যে হতে হবে' });
+      if (!/^[A-Za-z0-9._-]{4,100}$/.test(txid)) return sendJson(res, 400, { error: 'সঠিক Transaction ID / Hash দিন' });
+      const mm = getPaymentMethods().filter(function (x) { return x.id === methodId; })[0];
+      if (!mm) return sendJson(res, 400, { error: 'পেমেন্ট মাধ্যম পাওয়া যায়নি' });
+      if (!mm.enabled) return sendJson(res, 400, { error: 'এই মাধ্যমটি এখন বন্ধ আছে' });
+      if (mm.type !== 'manual') return sendJson(res, 400, { error: 'এই মাধ্যম দিয়ে ম্যানুয়াল পেমেন্ট হয় না' });
+      if (payments.some(function (x) { return (x.source || 'uddoktapay') === 'manual' && x.transaction_id === txid && x.status !== 'REJECTED'; })) return sendJson(res, 400, { error: 'এই Transaction ID দিয়ে আগেই অনুরোধ করা হয়েছে' });
+      const inv = 'MAN-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      payments.unshift({ invoice_id: inv, transaction_id: txid, amount: Math.round(amount), method: mm.name, method_id: mm.id, source: 'manual', sender_number: '', status: 'PENDING', date: Date.now(), sub: sess.sub, email: sess.email || '', name: sess.name || '' });
+      if (payments.length > 1000) payments.length = 1000;
+      savePayments();
+      return sendJson(res, 200, { ok: true, invoice_id: inv });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/payments/mine') {
+      const sess = readUserSession(req);
+      if (!sess) return sendJson(res, 401, { error: 'লগইন করুন' });
+      const mine = payments.filter(function (p) { return p.sub === sess.sub; }).slice().sort(function (a, b) { return b.date - a.date; }).map(publicPayment);
+      return sendJson(res, 200, { payments: mine });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/webhook/uddoktapay') {
+      const key = String(req.headers['rt-uddoktapay-api-key'] || '');
+      if (!UDDOKTAPAY_API_KEY || !safeEq(key, UDDOKTAPAY_API_KEY)) return sendJson(res, 401, { error: 'unauthorized' });
+      let body;
+      try { body = await readJson(req, 64 * 1024); } catch (e) { return sendJson(res, 200, { ok: true }); }
+      const inv = String((body && body.invoice_id) || '');
+      if (!inv) return sendJson(res, 200, { ok: true });
+      const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+      if (!p || p.status === 'COMPLETED') return sendJson(res, 200, { ok: true });
+      try {
+        const v = await uddoktaVerify(inv);
+        if (v && v.status === 'COMPLETED') creditPayment(v, null);
+      } catch (e) {}
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && pathname === '/api/auth/signup') {
@@ -844,6 +1121,71 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'GET' && pathname === '/api/admin/users') {
       return sendJson(res, 200, { users: users.map(function (u) { return { name: u.name, email: u.email, picture: u.picture, firstSeen: u.firstSeen, lastSeen: u.lastSeen, logins: u.logins }; }) });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/payments') {
+      const all = payments.slice().sort(function (a, b) { return b.date - a.date; }).map(publicPayment);
+      return sendJson(res, 200, { payments: all });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/payment-methods') {
+      return sendJson(res, 200, { methods: getPaymentMethods() });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/payment-methods') {
+      const body = await readJson(req, 64 * 1024);
+      const action = body.action;
+      let list = getPaymentMethods().map(function (m) { return Object.assign({}, m); });
+      if (action === 'add') {
+        if (list.length >= MAX_PAYMENT_METHODS) return sendJson(res, 400, { error: 'সর্বোচ্চ ' + MAX_PAYMENT_METHODS + 'টি মাধ্যম রাখা যাবে' });
+        const c = cleanPaymentMethod(body.method || {});
+        c.id = slugMethodId(c.name, list.map(function (x) { return x.id; }));
+        list.push(c);
+      } else if (action === 'update') {
+        const id = String(body.id || '');
+        const cur = list.filter(function (x) { return x.id === id; })[0];
+        if (!cur) return sendJson(res, 400, { error: 'মাধ্যম পাওয়া যায়নি' });
+        const patch = (body.patch && typeof body.patch === 'object') ? body.patch : {};
+        list[list.indexOf(cur)] = cleanPaymentMethod(Object.assign({}, cur, patch, { id: cur.id }));
+      } else if (action === 'delete') {
+        const id = String(body.id || '');
+        if (!list.some(function (x) { return x.id === id; })) return sendJson(res, 400, { error: 'মাধ্যম পাওয়া যায়নি' });
+        list = list.filter(function (x) { return x.id !== id; });
+      } else {
+        return sendJson(res, 400, { error: 'ভুল কাজ' });
+      }
+      await commit(Object.assign({}, config, { paymentMethods: list }), 'Update payment methods', [], []);
+      return sendJson(res, 200, { methods: list });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/payments/approve') {
+      const body = await readJson(req, 4096);
+      const inv = String(body.invoice_id || '');
+      const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+      if (!p) return sendJson(res, 404, { error: 'পেমেন্ট পাওয়া যায়নি' });
+      if ((p.source || 'uddoktapay') !== 'manual') return sendJson(res, 400, { error: 'শুধু ম্যানুয়াল পেমেন্ট approve করা যায়' });
+      if (p.status !== 'PENDING') return sendJson(res, 400, { error: 'এই পেমেন্টটি আগেই ' + (p.status === 'COMPLETED' ? 'সম্পন্ন' : 'বাতিল') + ' হয়েছে' });
+      if (p.transaction_id && payments.some(function (x) { return x !== p && x.status === 'COMPLETED' && String(x.transaction_id || '') === p.transaction_id; })) return sendJson(res, 400, { error: 'এই Transaction ID দিয়ে আগেই টাকা যোগ হয়েছে' });
+      const u = findUserBySub(p.sub) || findUserByEmail(p.email);
+      if (!u) return sendJson(res, 400, { error: 'ইউজার পাওয়া যায়নি' });
+      u.balance = Math.round((userBalance(u) + (Number(p.amount) || 0)) * 100) / 100;
+      saveUsersLocal();
+      saveUsersRemote();
+      p.status = 'COMPLETED';
+      savePayments();
+      return sendJson(res, 200, { ok: true, payment: publicPayment(p) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/payments/reject') {
+      const body = await readJson(req, 4096);
+      const inv = String(body.invoice_id || '');
+      const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+      if (!p) return sendJson(res, 404, { error: 'পেমেন্ট পাওয়া যায়নি' });
+      if ((p.source || 'uddoktapay') !== 'manual') return sendJson(res, 400, { error: 'শুধু ম্যানুয়াল পেমেন্ট reject করা যায়' });
+      if (p.status !== 'PENDING') return sendJson(res, 400, { error: 'এই পেমেন্টটি আগেই ' + (p.status === 'COMPLETED' ? 'সম্পন্ন' : 'বাতিল') + ' হয়েছে' });
+      p.status = 'REJECTED';
+      savePayments();
+      return sendJson(res, 200, { ok: true, payment: publicPayment(p) });
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/packages') {
@@ -1019,6 +1361,25 @@ async function handleGoogleCallback(req, res) {
   }
 }
 
+async function handleAddMoneyReturn(req, res, isSuccess) {
+  function go(q) {
+    res.writeHead(302, { Location: '/?' + q + '#add-money' });
+    res.end();
+  }
+  if (!isSuccess) return go('cancelled=1');
+  let inv = '';
+  try { inv = new URL(req.url, 'http://x').searchParams.get('invoice_id') || ''; } catch (e) {}
+  if (!inv || !UDDOKTAPAY_API_KEY) return go('error=1');
+  try {
+    const v = await uddoktaVerify(inv);
+    if (v && v.status === 'COMPLETED') { creditPayment(v, readUserSession(req)); return go('paid=1'); }
+    if (v && v.status === 'PENDING') return go('pending=1');
+    return go('error=1');
+  } catch (e) {
+    return go('error=1');
+  }
+}
+
 function handle(req, res) {
   let pathname;
   try {
@@ -1050,6 +1411,12 @@ function handle(req, res) {
     const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ? '; Secure' : '';
     res.writeHead(302, { Location: '/#login', 'Set-Cookie': 'ffx_user=; HttpOnly; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' + secure });
     return res.end();
+  }
+
+  // UddoktaPay থেকে ফেরার রাস্তা (Add Money)
+  if (pathname === '/addmoney/success' || pathname === '/addmoney/cancel') {
+    handleAddMoneyReturn(req, res, pathname === '/addmoney/success');
+    return;
   }
 
   if (pathname === '/admin' || pathname === '/admin/') {
@@ -1129,5 +1496,6 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
   if (!ADMIN_PASSWORD) console.log('⚠️  FFX-PASS সেট করা নেই — /admin লগইন বন্ধ থাকবে');
   if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) console.log('⚠️  Google লগইন সেট করা নেই — GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET যোগ করুন');
+  if (!UDDOKTAPAY_API_KEY) console.log('⚠️  UddoktaPay পেমেন্ট সেট করা নেই — UDDOKTAPAY_API_KEY যোগ করুন');
   console.log(USE_GH ? 'Storage: GitHub (' + (GH_REPO || '?') + ' @ ' + GH_BRANCH + ')' : 'Storage: লোকাল (FFX-G সেট করা নেই)');
 });

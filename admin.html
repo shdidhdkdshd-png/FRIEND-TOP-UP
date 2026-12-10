@@ -254,6 +254,11 @@ main.sm{max-width:520px;padding:0}
 .u-inf small{display:block;color:var(--mu);font-size:12px;margin-top:2px;word-break:break-all}
 .u-empty{color:var(--mu);font-size:13.5px}
 .u-note{color:var(--mu);font-size:12.5px;margin-top:12px}
+.pm-form{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.pm-form .inp,.pm-form .ta{width:100%}
+.pm-chk{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:var(--tx)}
+.pm-btns{display:flex;gap:6px;flex-shrink:0}
+.u-act{display:flex;gap:8px;margin:-2px 0 10px}
 </style>
 </head>
 <body>
@@ -381,7 +386,9 @@ async function enter(){
 
 var SECTIONS=[
   {id:'site',title:'Site Editor',icon:'edit',render:renderSite},
-  {id:'users',title:'Users',icon:'user',render:renderUsers}
+  {id:'users',title:'Users',icon:'user',render:renderUsers},
+  {id:'payments',title:'Payments',icon:'wal',render:renderPayments},
+  {id:'paymethods',title:'Payment Methods',icon:'pen',render:renderPayMethods}
 ];
 
 function openMenu(){
@@ -427,8 +434,131 @@ async function renderUsers(root){
     list.innerHTML='<div class="u-total">মোট ইউজার: <b>'+us.length+'</b></div>'+us.map(function(u){
       var av=u.picture?'<img src="'+esc(u.picture)+'" alt="">':icon('user');
       return '<div class="u-row"><span class="u-av">'+av+'</span><span class="u-inf"><b>'+esc(u.name||'—')+'</b><small>'+esc(u.email||'')+'</small><small>প্রথম লগইন: '+fmtTs(u.firstSeen)+' · শেষ লগইন: '+fmtTs(u.lastSeen)+'</small></span><span class="rn">'+(u.logins||1)+' বার</span></div>';
-    }).join('')+'<p class="u-note">অর্ডার আর Add Money-র রেকর্ড এখানেই আসবে, যখন ওইগুলো চালু হবে।</p>';
+    }).join('')+'<p class="u-note">Add Money পেমেন্ট দেখতে Payments সেকশন দেখুন।</p>';
   }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
+}
+
+async function renderPayments(root){
+  var box=document.createElement('div');root.appendChild(box);
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('wal')+'</span><div class="sc-t">Payments<small>Add Money পেমেন্টের রেকর্ড</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
+  var list=box.querySelector('.u-list');
+  try{
+    var d=await api('/api/admin/payments');
+    var ps=d.payments||[];
+    if(!ps.length){list.innerHTML='<p class="u-empty">এখনো কোনো Add Money পেমেন্ট হয়নি।</p>';return}
+    var total=ps.filter(function(p){return p.status==='COMPLETED'}).reduce(function(s,p){return s+(Number(p.amount)||0)},0);
+    list.innerHTML='<div class="u-total">মোট পেমেন্ট: <b>'+ps.length+'</b> · সম্পন্ন: <b>৳ '+total+'</b></div>'+ps.map(function(p){
+      var st=p.status==='COMPLETED'?['ok','সম্পন্ন']:p.status==='PENDING'?['pend','যাচাই হচ্ছে']:p.status==='REJECTED'?['err','বাতিল']:['err',p.status||'ব্যর্থ'];
+      var who=esc(p.name||p.email||'—');
+      var sub=[(p.source==='manual'?'Manual':'অটো'),esc(p.method||'—'),esc(p.sender_number||''),p.transaction_id?('Trx: '+esc(p.transaction_id)):'',fmtTs(p.date)].filter(Boolean).join(' · ');
+      var act=(p.source==='manual'&&p.status==='PENDING')?'<div class="u-act"><button type="button" class="btn sm" data-appr="'+esc(p.invoice_id)+'">Approve</button><button type="button" class="btn sm danger" data-rjct="'+esc(p.invoice_id)+'">Reject</button></div>':'';
+      return '<div class="u-row"><span class="u-av">'+icon('wal')+'</span><span class="u-inf"><b>৳ '+esc(p.amount)+' — '+who+'</b><small>'+esc(p.email||'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+(st[0]==='ok'?'background:#dcfce7;color:#15803d':st[0]==='pend'?'background:#fef3c7;color:#b45309':'background:#fee2e2;color:#b91c1c')+'">'+st[1]+'</span></div>'+act;
+    }).join('');
+    list.querySelectorAll('[data-appr]').forEach(function(b){
+      b.onclick=async function(){
+        b.disabled=true;
+        try{ await api('/api/admin/payments/approve',{invoice_id:b.getAttribute('data-appr')}); toast('Approve হয়েছে, ব্যালেন্স যোগ হয়েছে','ok'); renderPayments(root); }
+        catch(e){ toast(e.message,'bad'); b.disabled=false; }
+      };
+    });
+    list.querySelectorAll('[data-rjct]').forEach(function(b){
+      b.onclick=async function(){
+        if(!window.confirm('এই পেমেন্টটি বাতিল করবেন?')) return;
+        b.disabled=true;
+        try{ await api('/api/admin/payments/reject',{invoice_id:b.getAttribute('data-rjct')}); toast('পেমেন্ট বাতিল হয়েছে','ok'); renderPayments(root); }
+        catch(e){ toast(e.message,'bad'); b.disabled=false; }
+      };
+    });
+  }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
+}
+
+// পেমেন্ট মাধ্যমের ব্র্যান্ড লোগো (ইনলাইন ব্যাজ — bKash গোলাপি, Nagad কমলা, Rocket বেগুনি, Upay নীল)
+var BRAND_LOGO={bkash:{mark:'bK',bg:'#E2136E'},nagad:{mark:'N',bg:'#F6921E'},rocket:{mark:'R',bg:'#8C3494'},upay:{mark:'U',bg:'#0D56A3'},binance:{mark:'B',bg:'#F0B90B',fg:'#1a1a1a'},usdt:{mark:'T',bg:'#26A17B'}};
+var BRAND_FALLBACK=['#2563eb','#0ea5e9','#059669','#d97706','#dc2626','#7c3aed','#db2777','#0891b2'];
+function brandLogo(m){
+  var key=String((m&&(m.id||m.name))||'').toLowerCase(), found=null;
+  Object.keys(BRAND_LOGO).forEach(function(k){ if(!found&&key.indexOf(k)!==-1) found=BRAND_LOGO[k]; });
+  if(found) return found;
+  var h=0; for(var i=0;i<key.length;i++) h=(h*31+key.charCodeAt(i))>>>0;
+  return {mark:String((m&&m.name)||'?').trim().slice(0,2).toUpperCase()||'?',bg:BRAND_FALLBACK[h%BRAND_FALLBACK.length]};
+}
+function logoBadge(m){
+  var lg=brandLogo(m);
+  return '<span class="u-av" style="background:'+lg.bg+';'+(lg.fg?'color:'+lg.fg+';':'')+'border-radius:12px;font-weight:900;font-size:16px">'+esc(lg.mark)+'</span>';
+}
+
+async function renderPayMethods(root){
+  var box=document.createElement('div');root.appendChild(box);
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('pen')+'</span><div class="sc-t">Payment Methods<small>Add Money-র মাধ্যমগুলো</small></div></div><div class="pm-wrap">লোড হচ্ছে…</div></div>';
+  var wrap=box.querySelector('.pm-wrap');
+  var editing=null, cur=[];
+  function q(s){ return wrap.querySelector(s); }
+  function fillForm(m){
+    q('#pmName').value=m?m.name:'';
+    q('#pmType').value=m?m.type:'uddoktapay';
+    q('#pmDetails').value=(m&&m.details)||'';
+    q('#pmInstr').value=(m&&m.instructions)||'';
+    q('#pmEnabled').checked=m?!!m.enabled:true;
+    q('#pmSave').textContent=m?'Update':'Add method';
+  }
+  async function load(){
+    try{
+      var d=await api('/api/admin/payment-methods');
+      cur=d.methods||[];
+      draw();
+    }catch(e){ wrap.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'; }
+  }
+  function draw(){
+    var formHtml='<div class="pm-form">'
+      +'<input class="inp" id="pmName" placeholder="নাম (যেমন: Binance USDT)" maxlength="60">'
+      +'<select class="inp" id="pmType"><option value="uddoktapay">UddoktaPay (অটো)</option><option value="manual">Manual</option></select>'
+      +'<input class="inp" id="pmDetails" placeholder="Details — নম্বর / ওয়ালেট ঠিকানা (ম্যানুয়ালের জন্য)" maxlength="500">'
+      +'<textarea class="ta" id="pmInstr" placeholder="Instructions — কাস্টমারকে কী করতে হবে" maxlength="1000"></textarea>'
+      +'<label class="pm-chk"><input type="checkbox" id="pmEnabled" checked> চালু আছে</label>'
+      +'<div class="btns"><button type="button" class="btn sm" id="pmSave">Add method</button><button type="button" class="btn sm ghost" id="pmCancel">Cancel</button></div>'
+      +'</div>';
+    var rows=cur.map(function(m){
+      return '<div class="u-row">'+logoBadge(m)
+        +'<span class="u-inf"><b>'+esc(m.name)+'</b><small>'+(m.type==='manual'?'Manual':'UddoktaPay (অটো)')+' · '+(m.enabled?'চালু':'বন্ধ')+'</small>'
+        +(m.details?'<small>'+esc(m.details)+'</small>':'')+(m.instructions?'<small>'+esc(m.instructions)+'</small>':'')+'</span>'
+        +'<span class="pm-btns"><button type="button" class="ib" data-tgl="'+esc(m.id)+'" title="চালু/বন্ধ">'+icon(m.enabled?'eye':'eyeoff')+'</button>'
+        +'<button type="button" class="ib" data-edt="'+esc(m.id)+'" title="Edit">'+icon('pen')+'</button>'
+        +'<button type="button" class="ib" data-del="'+esc(m.id)+'" title="Delete">'+icon('trash')+'</button></span></div>';
+    }).join('');
+    wrap.innerHTML=formHtml+(cur.length?rows:'<p class="u-empty">কোনো মাধ্যম নেই।</p>')
+      +'<p class="u-note">UddoktaPay মাধ্যমগুলো (bKash, Nagad, Rocket, Upay) UddoktaPay চেকআউট দিয়ে অটো পেমেন্ট হয় — কোন গেটওয়ে চালু থাকবে সেটা UddoktaPay ড্যাশবোর্ডে ঠিক হয়। Manual মাধ্যমের (যেমন Binance USDT) পেমেন্ট অ্যাডমিন যাচাই করে Approve করলে ব্যালেন্স যোগ হয়।</p>';
+    fillForm(editing?cur.filter(function(x){return x.id===editing;})[0]:null);
+    q('#pmSave').onclick=async function(){
+      var name=q('#pmName').value.trim();
+      if(!name){ toast('মাধ্যমের নাম দিন','bad'); return; }
+      var payload={name:name,type:q('#pmType').value,details:q('#pmDetails').value.trim(),instructions:q('#pmInstr').value.trim(),enabled:q('#pmEnabled').checked};
+      try{
+        if(editing) await api('/api/admin/payment-methods',{action:'update',id:editing,patch:payload});
+        else await api('/api/admin/payment-methods',{action:'add',method:payload});
+        editing=null; toast('Saved','ok'); load();
+      }catch(e){ toast(e.message,'bad'); }
+    };
+    q('#pmCancel').onclick=function(){ editing=null; fillForm(null); };
+    wrap.querySelectorAll('[data-tgl]').forEach(function(b){
+      b.onclick=async function(){
+        var m=cur.filter(function(x){return x.id===b.getAttribute('data-tgl');})[0]; if(!m) return;
+        try{ await api('/api/admin/payment-methods',{action:'update',id:m.id,patch:{enabled:!m.enabled}}); toast(m.enabled?'বন্ধ করা হয়েছে':'চালু করা হয়েছে','ok'); load(); }
+        catch(e){ toast(e.message,'bad'); }
+      };
+    });
+    wrap.querySelectorAll('[data-edt]').forEach(function(b){
+      b.onclick=function(){ editing=b.getAttribute('data-edt'); fillForm(cur.filter(function(x){return x.id===editing;})[0]); q('#pmName').focus(); };
+    });
+    wrap.querySelectorAll('[data-del]').forEach(function(b){
+      b.onclick=async function(){
+        var m=cur.filter(function(x){return x.id===b.getAttribute('data-del');})[0]; if(!m) return;
+        if(!window.confirm('“'+m.name+'” মুছে ফেলবেন?')) return;
+        try{ await api('/api/admin/payment-methods',{action:'delete',id:m.id}); toast('মুছে ফেলা হয়েছে','ok'); load(); }
+        catch(e){ toast(e.message,'bad'); }
+      };
+    });
+  }
+  load();
 }
 
 function hideGh(){clearTimeout(ghT);var g=$('#gh');if(g)g.classList.remove('show')}
