@@ -45,7 +45,7 @@
       "label": "Upay Personal",
       "type": "uddoktapay",
       "enabled": true,
-      "details": "",
+      "details": "01737167820",
       "instructions": "Upay দিয়ে পেমেন্ট করুন",
       "logo": "/upay.png"
     },
