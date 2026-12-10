@@ -2361,12 +2361,12 @@ setInterval(fetchFreshAccountConfig, 15000);
 // 3b. ACCOUNT MENU (প্রোফাইল আইকনে ক্লিক করলে খোলে)
 // ==========================================
 (function(){
-  // লগইন সিস্টেম যুক্ত করলে এখানে ইউজারের তথ্য বসান
+  // লগইন থাকলে সার্ভার window.__ffUser-এ ইউজারের তথ্য বসিয়ে দেয় — সেখান থেকেই নেওয়া হয়
   var USER = {
-    loggedIn: false,          // লগইন থাকলে true
-    name: '',                 // যেমন: 'MD EACIN 69'
-    email: '',                // যেমন: 'eacin69x@gmail.com'
-    avatar: ''                // প্রোফাইল ছবির লিংক (ফাঁকা থাকলে ডিফল্ট আইকন)
+    loggedIn: !!window.__ffUser,
+    name: window.__ffUser ? (window.__ffUser.name || '') : '',
+    email: window.__ffUser ? (window.__ffUser.email || '') : '',
+    avatar: window.__ffUser ? (window.__ffUser.picture || '') : ''
   };
   var LOGIN_URL = '#login';
   var LOGOUT_URL = '/auth/logout';
