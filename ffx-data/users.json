@@ -1,6 +1,20 @@
 {
   "users": [
     {
+      "sub": "pw:logouttest2",
+      "username": "logouttest2",
+      "email": "logouttest2@gmail.com",
+      "name": "logouttest2",
+      "picture": "",
+      "passHash": "8766d156ee801eab9039607719de664bef158162423d992e6ffa5bf2d611b06e6b5cf5a21761ef861f36d52d09fce01412ae1f149bc7302914acccb00d7e8bb4",
+      "salt": "c53e63d8624cf0434916c2819188296c",
+      "method": "password",
+      "firstSeen": 1796900423635,
+      "lastSeen": 1796900423635,
+      "logins": 1,
+      "balance": 0
+    },
+    {
       "sub": "pw:yyar",
       "username": "yyar",
       "email": "j80362587@gmail.com",
