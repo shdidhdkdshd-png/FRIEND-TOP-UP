@@ -315,9 +315,12 @@ function publicPayment(p) {
 }
 
 // ===== Admin দিয়ে বদলানো যায় এমন পেমেন্ট মাধ্যম =====
-// UddoktaPay মাধ্যম (bKash/Nagad/Rocket/Upay): চেকআউট-v2 দিয়ে অটো পেমেন্ট হয়;
-// আসলে কোন গেটওয়ে চালু থাকবে সেটা UddoktaPay ড্যাশবোর্ডে ঠিক হয়।
-// Manual মাধ্যম (Binance USDT): কাস্টমার TrxID দেয়, অ্যাডমিন যাচাই করে Approve করে।
+// Add Money পেজে আলাদা মাধ্যমের কার্ড দেখানো হয় না (AmsYt-এর মতো ডিপোজিট ফ্লো):
+// UddoktaPay মাধ্যম (bKash/Nagad/Rocket/Upay) একসাথে একটাই "UddoktaPay" গেটওয়ে
+// কার্ড হয় — কাস্টমার টাকা লিখে Add Money চাপলে চেকআউট-v2 দিয়ে পেমেন্ট পেজে
+// যায়, আর মেথড সিলেকশন ওই চেকআউটেই হয়; চেকআউটে কোন গেটওয়ে দেখাবে সেটা
+// UddoktaPay ড্যাশবোর্ডে ঠিক হয়। Manual মাধ্যম (Binance USDT) নিজের আলাদা
+// গেটওয়ে কার্ড পায়: কাস্টমার TrxID দেয়, অ্যাডমিন যাচাই করে Approve করে।
 // প্রতিটি মাধ্যমের আসল লোগো ছবি repo-তেই থাকে (bkash.png, nagad.png, rocket.png, upay.png, binance.png)।
 const METHOD_LABELS = { bkash: 'bKash Live Payment', nagad: 'Nagad Personal', rocket: 'Rocket Personal', upay: 'Upay Personal', binance: 'Binance Payment' };
 const METHOD_LOGOS = { bkash: '/bkash.png', nagad: '/nagad.png', rocket: '/rocket.png', upay: '/upay.png', binance: '/binance.png' };
