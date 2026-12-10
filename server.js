@@ -1045,7 +1045,8 @@ function handle(req, res) {
   }
 
   if (pathname === '/auth/logout') {
-    res.writeHead(302, { Location: '/', 'Set-Cookie': 'ffx_user=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax' });
+    const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ? '; Secure' : '';
+    res.writeHead(302, { Location: '/#login', 'Set-Cookie': 'ffx_user=; HttpOnly; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' + secure });
     return res.end();
   }
 
