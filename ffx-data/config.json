@@ -7,5 +7,57 @@
     "uc": "img-uc-1796852796837.png"
   },
   "prod": null,
-  "texts": null
+  "texts": null,
+  "paymentMethods": [
+    {
+      "id": "bkash",
+      "name": "bKash",
+      "label": "bKash Live Payment",
+      "type": "uddoktapay",
+      "enabled": true,
+      "details": "01737167820",
+      "instructions": "bKash দিয়ে পেমেন্ট করুন",
+      "logo": "/bkash.png"
+    },
+    {
+      "id": "nagad",
+      "name": "Nagad",
+      "label": "Nagad Personal",
+      "type": "uddoktapay",
+      "enabled": true,
+      "details": "",
+      "instructions": "Nagad দিয়ে পেমেন্ট করুন",
+      "logo": "/nagad.png"
+    },
+    {
+      "id": "rocket",
+      "name": "Rocket",
+      "label": "Rocket Personal",
+      "type": "uddoktapay",
+      "enabled": true,
+      "details": "",
+      "instructions": "Rocket দিয়ে পেমেন্ট করুন",
+      "logo": "/rocket.png"
+    },
+    {
+      "id": "upay",
+      "name": "Upay",
+      "label": "Upay Personal",
+      "type": "uddoktapay",
+      "enabled": true,
+      "details": "",
+      "instructions": "Upay দিয়ে পেমেন্ট করুন",
+      "logo": "/upay.png"
+    },
+    {
+      "id": "binance",
+      "name": "Binance",
+      "label": "Binance Payment",
+      "type": "manual",
+      "enabled": true,
+      "details": "",
+      "instructions": "Binance থেকে USDT পাঠান, তারপর Transaction Hash দিন",
+      "logo": "/binance.png"
+    }
+  ]
 }
