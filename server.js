@@ -391,21 +391,39 @@ function uddoktaHeaders() {
     'RT-UDDOKTAPAY-API-KEY': UDDOKTAPAY_API_KEY
   };
 }
+// UddoktaPay API-র ভুল শুধু Render লগে লেখে (HTTP status + ছোট message); API key বা header কোনোদিন লগ হয় না
+function logUddoktaError(where, status, snippet) {
+  try {
+    var s = String(snippet || '').replace(/\s+/g, ' ').slice(0, 300);
+    console.log('[UddoktaPay ' + where + '] HTTP ' + status + (s ? ': ' + s : ''));
+  } catch (e) {}
+}
+async function uddoktaPost(path, payload, where) {
+  var r;
+  try {
+    r = await fetch(UDDOKTAPAY_BASE_URL + path, {
+      method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30000)
+    });
+  } catch (e) {
+    logUddoktaError(where, 'fetch-error', (e && e.message) || e);
+    throw e;
+  }
+  var txt = '';
+  try { txt = await r.text(); } catch (e) { txt = ''; }
+  var j = null;
+  try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
+  if (!r.ok || !j || typeof j !== 'object') {
+    logUddoktaError(where, r.status, txt);
+    throw new Error(where + ' failed: ' + r.status);
+  }
+  return j;
+}
 async function uddoktaCheckout(payload) {
-  const r = await fetch(UDDOKTAPAY_BASE_URL + '/api/checkout-v2', {
-    method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30000)
-  });
-  if (!r.ok) throw new Error('checkout failed: ' + r.status);
-  return r.json();
+  return uddoktaPost('/api/checkout-v2', payload, 'checkout');
 }
 async function uddoktaVerify(invoiceId) {
-  const r = await fetch(UDDOKTAPAY_BASE_URL + '/api/verify-payment', {
-    method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify({ invoice_id: invoiceId }),
-    signal: AbortSignal.timeout(30000)
-  });
-  if (!r.ok) throw new Error('verify failed: ' + r.status);
-  return r.json();
+  return uddoktaPost('/api/verify-payment', { invoice_id: invoiceId }, 'verify');
 }
 // verify করা COMPLETED পেমেন্ট ওয়ালেটে যোগ করে (invoice_id + transaction_id দিয়ে idempotent)
 function creditPayment(v, sess) {
@@ -419,6 +437,7 @@ function creditPayment(v, sess) {
   if (!u && v.metadata) {
     const md = typeof v.metadata === 'string' ? (function () { try { return JSON.parse(v.metadata); } catch (e) { return {}; } })() : v.metadata;
     if (md && md.email) u = findUserByEmail(md.email);
+    if (!u && md && md.sub) u = findUserBySub(md.sub);
   }
   if (!p) {
     if (!u) return null;
@@ -1017,12 +1036,10 @@ async function handleApi(req, res, pathname) {
       const amount = Number(body.amount);
       if (!Number.isFinite(amount) || amount < AM_MIN || amount > AM_MAX) return sendJson(res, 400, { error: 'অ্যামাউন্ট ' + AM_MIN + ' থেকে ' + AM_MAX + ' ৳-এর মধ্যে হতে হবে' });
       const methodId = String(body.method_id || '').trim();
-      let methodName = '';
       if (methodId) {
         const mm = getPaymentMethods().filter(function (x) { return x.id === methodId && x.enabled; })[0];
         if (!mm) return sendJson(res, 400, { error: 'পেমেন্ট মাধ্যম পাওয়া যায়নি বা বন্ধ আছে' });
         if (mm.type === 'manual') return sendJson(res, 400, { error: 'এই মাধ্যম দিয়ে সরাসরি পেমেন্ট হয় না' });
-        methodName = mm.name;
       }
       const amt = Math.round(amount);
       let ch;
@@ -1030,8 +1047,8 @@ async function handleApi(req, res, pathname) {
         ch = await uddoktaCheckout({
           full_name: sess.name || 'User',
           email: sess.email || '',
-          amount: amt,
-          metadata: { email: sess.email || '', username: sess.name || '', purpose: 'add_money', preferred_method: methodId },
+          amount: String(amt),
+          metadata: { email: sess.email || '', username: sess.name || '', purpose: 'add_money', preferred_method: methodId, sub: sess.sub },
           redirect_url: SITE_URL + '/addmoney/success',
           cancel_url: SITE_URL + '/addmoney/cancel',
           webhook_url: SITE_URL + '/api/webhook/uddoktapay',
@@ -1040,11 +1057,15 @@ async function handleApi(req, res, pathname) {
       } catch (e) {
         return sendJson(res, 502, { error: 'পেমেন্ট শুরু করা যায়নি, একটু পরে আবার চেষ্টা করুন' });
       }
-      if (!ch || !ch.payment_url || !ch.invoice_id) return sendJson(res, 502, { error: 'পেমেন্ট শুরু করা যায়নি, একটু পরে আবার চেষ্টা করুন' });
-      payments.unshift({ invoice_id: String(ch.invoice_id), transaction_id: '', amount: amt, method: methodName, method_id: methodId, source: 'uddoktapay', sender_number: '', status: 'PENDING', date: Date.now(), sub: sess.sub, email: sess.email || '', name: sess.name || '' });
-      if (payments.length > 1000) payments.length = 1000;
-      savePayments();
-      return sendJson(res, 200, { payment_url: ch.payment_url, invoice_id: String(ch.invoice_id) });
+      // ডকস অনুযায়ী checkout-v2 শুধু {status:true, message, payment_url} দেয় — invoice_id দেয় না।
+      // invoice_id পেমেন্টের পর success redirect / webhook-এ আসে; তাই এখানে invoice_id চাওয়া যাবে না,
+      // আর খালি invoice_id দিয়ে PENDING রেকর্ডও রাখা যাবে না (verify/webhook সেটা মেলাতে পারবে না)।
+      // রেকর্ড তৈরি হয় verify-র উত্তরে (creditPayment), metadata-র email/sub দিয়ে ব্যবহারকারী মেলে।
+      if (!ch || ch.status !== true || typeof ch.payment_url !== 'string' || !ch.payment_url) {
+        logUddoktaError('checkout', 'bad-shape', (ch && (ch.message || ch.status)) || 'no payment_url');
+        return sendJson(res, 502, { error: 'পেমেন্ট শুরু করা যায়নি, একটু পরে আবার চেষ্টা করুন' });
+      }
+      return sendJson(res, 200, { payment_url: ch.payment_url });
     }
 
     if (req.method === 'POST' && pathname === '/api/addmoney/manual') {
@@ -1083,11 +1104,16 @@ async function handleApi(req, res, pathname) {
       const inv = String((body && body.invoice_id) || '');
       if (!inv) return sendJson(res, 200, { ok: true });
       const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
-      if (!p || p.status === 'COMPLETED') return sendJson(res, 200, { ok: true });
+      // invoice_id শুধু পেমেন্টের পর জানা যায়, তাই create-র সময় কোনো PENDING রেকর্ড থাকে না।
+      // মিলে যাওয়া রেকর্ড না থাকলেও verify করে ক্রেডিট করতে হবে (creditPayment রেকর্ড বানিয়ে নেয়);
+      // শুধু আগেই COMPLETED হয়ে থাকলে আর কিছু করার নেই।
+      if (p && p.status === 'COMPLETED') return sendJson(res, 200, { ok: true });
       try {
         const v = await uddoktaVerify(inv);
         if (v && v.status === 'COMPLETED') creditPayment(v, null);
-      } catch (e) {}
+      } catch (e) {
+        logUddoktaError('webhook-verify', 'error', (e && e.message) || e);
+      }
       return sendJson(res, 200, { ok: true });
     }
 
