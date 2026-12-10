@@ -901,9 +901,19 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .am-cancel{display:block;text-align:center;margin-top:14px;font-size:13px;font-weight:700;color:var(--v);text-decoration:underline;cursor:pointer}
 .am-foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--bd);font-size:12.5px;color:var(--mu)}
 .am-foot a{color:var(--v);font-weight:700;text-decoration:none}
-.am-minfo{margin-top:12px;padding:12px 14px;border-radius:12px;background:#f6f9ff;border:1px solid var(--bd);font-size:13px;color:var(--tx)}
+.am-minfo{margin-top:12px;padding:14px;border-radius:12px;background:#f6f9ff;border:1px solid var(--bd);font-size:15px;color:var(--tx)}
+.am-minfo h4{margin:0;font-size:17px;font-weight:800;color:var(--tx)}
 .am-minfo p{margin:6px 0 0;color:var(--mu);word-break:break-all}
 .am-minfo p b{color:var(--tx)}
+.am-uidbox{margin-top:12px;padding:14px 12px 12px;border-radius:14px;background:#fff8db;border:2px solid #f0b90b;text-align:center}
+.am-uid-lb{display:block;font-size:13px;font-weight:800;letter-spacing:.06em;color:#7a5b00}
+.am-uid{margin-top:4px;font-size:30px;font-weight:900;letter-spacing:2px;line-height:1.25;color:#111;word-break:break-all}
+.am-copy{display:inline-block;margin-top:10px;padding:11px 26px;border:0;border-radius:12px;background:var(--v);color:#fff;font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.am-copy.done{background:#16a34a}
+.am-steps{margin:14px 0 0;padding:0;list-style:none}
+.am-steps li{display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-size:16px;line-height:1.6;font-weight:600;color:var(--tx)}
+.am-steps li i{flex-shrink:0;width:26px;height:26px;margin-top:1px;border-radius:50%;background:var(--v);color:#fff;font-style:normal;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.am-minfo .am-note{margin-top:12px;font-size:14px;line-height:1.6;color:#33415e}
 .am-tx{margin-top:12px}
 .am-tx label{display:block;font-size:13px;font-weight:700;color:var(--tx);margin-bottom:6px}
 .am-tx .am-in{margin-top:0}
@@ -3883,14 +3893,59 @@ setInterval(fetchFreshAccountConfig, 15000);
     box.innerHTML=html;
     updateGwUI();
   }
+  // ম্যানুয়াল মাধ্যমের Details থেকে UID/নম্বর বের করা (রানটাইমে, কোনো ভ্যালু কোডে লেখা নেই)
+  function extractUid(details){
+    if(!details) return '';
+    var m=String(details).match(/\d{6,}/);
+    return m?m[0]:'';
+  }
+  // UID ক্লিপবোর্ডে কপি করা — আধুনিক ব্রাউজারে clipboard API, পুরনো ব্রাউজারে fallback
+  function copyText(txt, btn){
+    function done(){
+      if(btn){ btn.textContent='কপি হয়েছে ✓'; if(btn.classList&&btn.classList.add) btn.classList.add('done'); setTimeout(function(){ btn.textContent='কপি করুন'; if(btn.classList&&btn.classList.remove) btn.classList.remove('done'); },2000); }
+      toast('UID কপি হয়েছে');
+    }
+    function fallback(){
+      try{
+        var ta=document.createElement('textarea');
+        ta.value=txt; ta.setAttribute('readonly','');
+        ta.style.position='fixed'; ta.style.opacity='0';
+        document.body.appendChild(ta); ta.select();
+        var ok=false;
+        try{ ok=document.execCommand('copy'); }catch(e){}
+        document.body.removeChild(ta);
+        if(ok) done(); else toast('কপি হয়নি, UID-টি লিখে নিন');
+      }catch(e){ toast('কপি হয়নি, UID-টি লিখে নিন'); }
+    }
+    if(typeof navigator!=='undefined' && navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done, fallback);
+    } else fallback();
+  }
   function updateGwUI(){
     var info=$('amMinfo'), tx=$('amTxWrap');
     if(!info||!tx) return;
     var m=(selGw && selGw!=='uddoktapay') ? methods.filter(function(x){ return x.id===selGw; })[0] : null;
     if(m){
-      var html='<b>'+escHtml(m.label||m.name)+'</b>';
-      if(m.details) html+='<p>পাঠানোর ঠিকানা: <b>'+escHtml(m.details)+'</b></p>';
-      if(m.instructions) html+='<p>'+escHtml(m.instructions)+'</p>';
+      // বড়, পরিষ্কার, ধাপে ধাপে নির্দেশনা — চোখে কম দেখেন এমন কাস্টমারদের জন্য
+      var uid=extractUid(m.details);
+      var isBin=/binance/i.test(((m.name||'')+' '+(m.label||'')));
+      var html='<h4>'+escHtml(m.label||m.name)+'</h4>';
+      if(uid){
+        var uidLabel=isBin?'Binance UID':escHtml((m.label||m.name)+' UID');
+        html+='<div class="am-uidbox"><span class="am-uid-lb">'+uidLabel+'</span>'
+          +'<div class="am-uid">'+escHtml(uid)+'</div>'
+          +'<button type="button" class="am-copy" data-uid="'+escHtml(uid)+'">কপি করুন</button></div>';
+        var sendStep=isBin?'Binance অ্যাপ থেকে এই UID-এ USDT পাঠান':escHtml(m.label||m.name)+' থেকে এই ঠিকানায় টাকা পাঠান';
+        html+='<ol class="am-steps">'
+          +'<li><i>১</i><span>“কপি করুন” বোতামে টিপ দিয়ে UID কপি করুন</span></li>'
+          +'<li><i>২</i><span>'+sendStep+'</span></li>'
+          +'<li><i>৩</i><span>Transaction Hash নিচের ঘরে লিখুন</span></li>'
+          +'<li><i>৪</i><span>Submit করুন — অ্যাডমিন যাচাই করে আপনার ওয়ালেটে টাকা যোগ করে দেবেন</span></li>'
+          +'</ol>';
+      } else if(m.details){
+        html+='<p>পাঠানোর ঠিকানা: <b>'+escHtml(m.details)+'</b></p>';
+      }
+      if(m.instructions) html+='<p class="am-note">'+escHtml(m.instructions)+'</p>';
       info.innerHTML=html; info.hidden=false; tx.hidden=false;
     } else {
       info.hidden=true; tx.hidden=true;
@@ -3904,6 +3959,14 @@ setInterval(fetchFreshAccountConfig, 15000);
       if(!b) return;
       selGw=b.getAttribute('data-gw');
       renderGateways();
+    });
+    // UID কপি বোতাম — #amMinfo-র ভেতরে ডেলিগেট করা, কারণ innerHTML বারবার বদলায়
+    var mi=$('amMinfo');
+    if(mi) mi.addEventListener('click',function(e){
+      var b=e.target&&e.target.closest?e.target.closest('.am-copy'):null;
+      if(!b) return;
+      var uid=b.getAttribute('data-uid')||'';
+      if(uid) copyText(uid, b);
     });
     var cx=$('amCancel'); if(cx) cx.addEventListener('click',function(e){ e.preventDefault(); location.hash=''; });
   })();
