@@ -234,8 +234,10 @@ function saveUsersLocal() {
 function recordUser(info) {
   if (!info || !info.sub) return;
   const now = Date.now();
-  const u = users.filter(function (x) { return x.sub === info.sub; })[0];
+  let u = users.filter(function (x) { return x.sub === info.sub; })[0];
+  if (!u && info.email) u = users.filter(function (x) { return (x.email || '').toLowerCase() === String(info.email).toLowerCase(); })[0];
   if (u) {
+    if (!u.sub) u.sub = info.sub;
     u.name = info.name || u.name; u.email = info.email || u.email; u.picture = info.picture || u.picture;
     u.lastSeen = now; u.logins = (u.logins || 0) + 1;
   } else {
@@ -243,6 +245,11 @@ function recordUser(info) {
     if (users.length > 500) users.length = 500;
   }
   saveUsersLocal();
+  if (USE_GH && storage.ok) {
+    enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
+  }
+}
+function saveUsersRemote() {
   if (USE_GH && storage.ok) {
     enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
   }
@@ -604,10 +611,16 @@ const USER_SECRET = crypto.createHash('sha256').update('ffx-user-secret:' + (pro
 function b64url(s) { return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function unb64url(s) { s = String(s || '').replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Buffer.from(s, 'base64').toString('utf8'); }
 function userSign(p) { return crypto.createHmac('sha256', USER_SECRET).update(p).digest('hex'); }
-function makeUserSession(u) {
-  const p = JSON.stringify({ sub: u.sub, name: u.name || '', email: u.email || '', picture: u.picture || '', exp: Date.now() + SESSION_MS });
-  return b64url(p) + '.' + userSign(p);
+function makeUserSession(u, ms) {
+  const p = JSON.stringify({ sub: u.sub, name: u.name || '', email: u.email || '', picture: u.picture || '', exp: Date.now() + (ms || SESSION_MS) });
+  return { sess: b64url(p) + '.' + userSign(p), maxAge: Math.floor((ms || SESSION_MS) / 1000) };
 }
+function userCookie(req, sess, maxAge) {
+  const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ? '; Secure' : '';
+  return 'ffx_user=' + encodeURIComponent(sess) + '; HttpOnly; Path=/; Max-Age=' + maxAge + '; SameSite=Lax' + secure;
+}
+function hashPassword(pw, salt) { return crypto.scryptSync(pw, salt, 64).toString('hex'); }
+function newSalt() { return crypto.randomBytes(16).toString('hex'); }
 function getCookie(req, name) {
   const h = req.headers['cookie'] || '';
   const m = h.match(new RegExp('(?:^|;\\s*)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
@@ -778,6 +791,46 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'GET' && pathname === '/api/me') {
       return sendJson(res, 200, { user: readUserSession(req) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/signup') {
+      const body = await readJson(req, 4096);
+      const username = String(body.username || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!/^[a-zA-Z0-9_.\-]{3,20}$/.test(username)) return sendJson(res, 400, { error: 'ইউজারনেম ৩-২০ অক্ষরের হতে হবে (অক্ষর, সংখ্যা, _ . -)' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(res, 400, { error: 'সঠিক ইমেইল দিন' });
+      if (password.length < 6) return sendJson(res, 400, { error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' });
+      if (users.some(function (x) { return (x.email || '').toLowerCase() === email; })) return sendJson(res, 400, { error: 'এই ইমেইল দিয়ে অ্যাকাউন্ট already আছে। লগইন করুন।' });
+      if (users.some(function (x) { return (x.username || '').toLowerCase() === username.toLowerCase(); })) return sendJson(res, 400, { error: 'এই ইউজারনেমটি নেওয়া হয়ে গেছে। অন্য একটা দিন।' });
+      const salt = newSalt();
+      const u = { sub: 'pw:' + username.toLowerCase(), username: username, email: email, name: username, picture: '', passHash: hashPassword(password, salt), salt: salt, method: 'password', firstSeen: Date.now(), lastSeen: Date.now(), logins: 1, balance: 0 };
+      users.unshift(u);
+      if (users.length > 500) users.length = 500;
+      saveUsersLocal();
+      saveUsersRemote();
+      const s = makeUserSession({ sub: u.sub, name: u.name, email: u.email, picture: '' }, body.remember ? 7 * 24 * 60 * 60 * 1000 : SESSION_MS);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': userCookie(req, s.sess, s.maxAge) });
+      return res.end(JSON.stringify({ ok: true, user: { name: u.name, email: u.email, picture: '' } }));
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readJson(req, 4096);
+      const login = String(body.login || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const u = users.filter(function (x) { return (x.email || '').toLowerCase() === login || (x.username || '').toLowerCase() === login; })[0];
+      let ok = false;
+      if (u && u.passHash && u.salt) {
+        try { ok = safeEq(hashPassword(password, u.salt), u.passHash); } catch (e) { ok = false; }
+      }
+      if (!u || !ok) return sendJson(res, 401, { error: 'ইউজারনেম/ইমেইল বা পাসওয়ার্ড ঠিক নেই' });
+      u.lastSeen = Date.now();
+      u.logins = (u.logins || 0) + 1;
+      saveUsersLocal();
+      saveUsersRemote();
+      const s = makeUserSession({ sub: u.sub, name: u.name, email: u.email, picture: u.picture || '' }, body.remember ? 7 * 24 * 60 * 60 * 1000 : SESSION_MS);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': userCookie(req, s.sess, s.maxAge) });
+      return res.end(JSON.stringify({ ok: true, user: { name: u.name, email: u.email, picture: u.picture || '' } }));
     }
 
     if (!pathname.startsWith('/api/admin/')) return sendJson(res, 404, { error: 'Not found' });
@@ -955,9 +1008,8 @@ async function handleGoogleCallback(req, res) {
     const info = await httpsGetJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(tok.id_token));
     if (!info || info.aud !== GOOGLE_CLIENT_ID || !info.sub || (info.exp && Number(info.exp) * 1000 < Date.now())) { res.writeHead(302, { Location: '/#login' }); return res.end(); }
     recordUser(info);
-    const sess = makeUserSession({ sub: info.sub, name: info.name, email: info.email, picture: info.picture });
-    const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ? '; Secure' : '';
-    res.writeHead(302, { Location: '/#account', 'Set-Cookie': 'ffx_user=' + encodeURIComponent(sess) + '; HttpOnly; Path=/; Max-Age=' + Math.floor(SESSION_MS / 1000) + '; SameSite=Lax' + secure });
+    const s = makeUserSession({ sub: info.sub, name: info.name, email: info.email, picture: info.picture });
+    res.writeHead(302, { Location: '/#account', 'Set-Cookie': userCookie(req, s.sess, s.maxAge) });
     return res.end();
   } catch (e) {
     res.writeHead(302, { Location: '/#login' });
