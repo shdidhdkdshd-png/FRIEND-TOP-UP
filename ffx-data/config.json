@@ -55,7 +55,7 @@
       "label": "Binance Payment",
       "type": "manual",
       "enabled": true,
-      "details": "",
+      "details": "Binance UID: 909523143 — এই UID-এ USDT পাঠান, তারপর Transaction Hash দিন",
       "instructions": "Binance থেকে USDT পাঠান, তারপর Transaction Hash দিন",
       "logo": "/binance.png"
     }
