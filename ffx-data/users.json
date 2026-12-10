@@ -1,6 +1,20 @@
 {
   "users": [
     {
+      "sub": "pw:testmuse",
+      "username": "testmuse",
+      "email": "testmuse123@gmail.com",
+      "name": "testmuse",
+      "picture": "",
+      "passHash": "08e528aba943b00087032cd999367fa949e83833f9483705a5ef1757c3d1308f9a9f6f84ad496577a5f8e66c96d23d34947e17d885e0fe3c873267551d89eeaa",
+      "salt": "d7114a8bdb472cca296310dcc67fb13c",
+      "method": "password",
+      "firstSeen": 1796899408624,
+      "lastSeen": 1796899408624,
+      "logins": 1,
+      "balance": 0
+    },
+    {
       "sub": "110114419283132937442",
       "name": "KS KING",
       "email": "jmd691282@gmail.com",
