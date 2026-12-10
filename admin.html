@@ -242,6 +242,18 @@ main.sm{max-width:520px;padding:0}
 .g2 .lb{margin-top:0!important}
 .rl-row .ta{min-height:72px;background:#fff}
 .bn-row{background:#f6f9ff}
+
+/* users list */
+.u-total{margin:2px 0 12px;font-size:13.5px;color:var(--mu)}
+.u-row{display:flex;align-items:center;gap:12px;background:#f6f9ff;border:1.5px solid var(--bd);border-radius:16px;padding:12px;margin-bottom:10px}
+.u-av{width:44px;height:44px;border-radius:50%;background:#dbeafe;color:var(--v);display:grid;place-items:center;flex-shrink:0;overflow:hidden}
+.u-av img{width:100%;height:100%;object-fit:cover}
+.u-av svg.i{width:22px;height:22px}
+.u-inf{flex:1;min-width:0}
+.u-inf b{display:block;font-size:14.5px}
+.u-inf small{display:block;color:var(--mu);font-size:12px;margin-top:2px;word-break:break-all}
+.u-empty{color:var(--mu);font-size:13.5px}
+.u-note{color:var(--mu);font-size:12.5px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -368,7 +380,8 @@ async function enter(){
 }
 
 var SECTIONS=[
-  {id:'site',title:'Site Editor',icon:'edit',render:renderSite}
+  {id:'site',title:'Site Editor',icon:'edit',render:renderSite},
+  {id:'users',title:'Users',icon:'user',render:renderUsers}
 ];
 
 function openMenu(){
@@ -400,6 +413,22 @@ function show(id){
   }
   s.render(main);
   window.scrollTo(0,0);
+}
+
+function fmtTs(ts){try{return new Date(ts).toLocaleString('bn-BD',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
+async function renderUsers(root){
+  var box=document.createElement('div');root.appendChild(box);
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('user')+'</span><div class="sc-t">Users<small>Google দিয়ে যারা লগইন করেছে</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
+  var list=box.querySelector('.u-list');
+  try{
+    var d=await api('/api/admin/users');
+    var us=d.users||[];
+    if(!us.length){list.innerHTML='<p class="u-empty">এখনো কেউ Google দিয়ে লগইন করেনি।</p>';return}
+    list.innerHTML='<div class="u-total">মোট ইউজার: <b>'+us.length+'</b></div>'+us.map(function(u){
+      var av=u.picture?'<img src="'+esc(u.picture)+'" alt="">':icon('user');
+      return '<div class="u-row"><span class="u-av">'+av+'</span><span class="u-inf"><b>'+esc(u.name||'—')+'</b><small>'+esc(u.email||'')+'</small><small>প্রথম লগইন: '+fmtTs(u.firstSeen)+' · শেষ লগইন: '+fmtTs(u.lastSeen)+'</small></span><span class="rn">'+(u.logins||1)+' বার</span></div>';
+    }).join('')+'<p class="u-note">অর্ডার আর Add Money-র রেকর্ড এখানেই আসবে, যখন ওইগুলো চালু হবে।</p>';
+  }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
 }
 
 function hideGh(){clearTimeout(ghT);var g=$('#gh');if(g)g.classList.remove('show')}

@@ -214,6 +214,40 @@ function writeLocalConfig(obj) {
   fs.renameSync(tmp, CONFIG_FILE);
 }
 
+// ===== Google লগইন করা ইউজারদের রেকর্ড (অ্যাডমিনে দেখানোর জন্য) =====
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+let users = [];
+function loadUsers() {
+  users = [];
+  try {
+    const j = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+    if (Array.isArray(j.users)) users = j.users.filter(function (u) { return u && typeof u.sub === 'string'; }).slice(0, 500);
+  } catch (e) {}
+}
+function saveUsersLocal() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(USERS_FILE + '.tmp', JSON.stringify({ users: users }, null, 2));
+    fs.renameSync(USERS_FILE + '.tmp', USERS_FILE);
+  } catch (e) {}
+}
+function recordUser(info) {
+  if (!info || !info.sub) return;
+  const now = Date.now();
+  const u = users.filter(function (x) { return x.sub === info.sub; })[0];
+  if (u) {
+    u.name = info.name || u.name; u.email = info.email || u.email; u.picture = info.picture || u.picture;
+    u.lastSeen = now; u.logins = (u.logins || 0) + 1;
+  } else {
+    users.unshift({ sub: info.sub, name: info.name || '', email: info.email || '', picture: info.picture || '', firstSeen: now, lastSeen: now, logins: 1 });
+    if (users.length > 500) users.length = 500;
+  }
+  saveUsersLocal();
+  if (USE_GH && storage.ok) {
+    enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
+  }
+}
+
 const storage = { mode: USE_GH ? 'github' : 'local', ok: !USE_GH, error: null, repo: GH_REPO, branch: GH_BRANCH };
 const shas = {};
 let chain = Promise.resolve();
@@ -294,6 +328,7 @@ async function ghDownload(p) {
 let retryTimer = null;
 async function initStorage() {
   loadLocal();
+  loadUsers();
   if (!USE_GH) return;
   if (!GH_REPO) {
     storage.ok = false;
@@ -330,6 +365,15 @@ async function initStorage() {
     } else {
       throw ghErr(r.status);
     }
+    try {
+      const ur = await gh('GET', contentsUrl(GH_DIR + '/users.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+      if (ur.ok) {
+        const uj = await ur.json();
+        shas[GH_DIR + '/users.json'] = uj.sha;
+        fs.writeFileSync(USERS_FILE, Buffer.from(uj.content, 'base64').toString('utf8'));
+        loadUsers();
+      }
+    } catch (e) {}
     storage.ok = true;
     storage.error = null;
   } catch (e) {
@@ -743,6 +787,10 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 200, currentView());
     }
 
+    if (req.method === 'GET' && pathname === '/api/admin/users') {
+      return sendJson(res, 200, { users: users.map(function (u) { return { name: u.name, email: u.email, picture: u.picture, firstSeen: u.firstSeen, lastSeen: u.lastSeen, logins: u.logins }; }) });
+    }
+
     if (req.method === 'POST' && pathname === '/api/admin/packages') {
       const body = await readJson(req, 128 * 1024);
       const cur = Object.assign({}, (config.prod || {}).ff, { packages: body.packages });
@@ -906,6 +954,7 @@ async function handleGoogleCallback(req, res) {
     if (!tok || !tok.id_token) { res.writeHead(302, { Location: '/#login' }); return res.end(); }
     const info = await httpsGetJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(tok.id_token));
     if (!info || info.aud !== GOOGLE_CLIENT_ID || !info.sub || (info.exp && Number(info.exp) * 1000 < Date.now())) { res.writeHead(302, { Location: '/#login' }); return res.end(); }
+    recordUser(info);
     const sess = makeUserSession({ sub: info.sub, name: info.name, email: info.email, picture: info.picture });
     const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ? '; Secure' : '';
     res.writeHead(302, { Location: '/#account', 'Set-Cookie': 'ffx_user=' + encodeURIComponent(sess) + '; HttpOnly; Path=/; Max-Age=' + Math.floor(SESSION_MS / 1000) + '; SameSite=Lax' + secure });
