@@ -880,6 +880,21 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .am-hrow small{display:block;color:var(--mu);font-size:11px;margin-top:2px;word-break:break-all}
 .am-hrow .st{margin-left:auto;font-weight:800;white-space:nowrap}
 .am-hrow .st.ok{color:#16a34a}.am-hrow .st.pend{color:#d97706}.am-hrow .st.err{color:#dc2626}
+.am-hrow.tap{cursor:pointer}
+.am-hrow.tap:active{transform:scale(.99)}
+.am-hrow .go{margin-left:2px;color:var(--mu);font-weight:900;font-size:17px}
+.am-usdt{margin-top:8px;font-size:13px;font-weight:700;color:#0f766e}
+.paypop{padding:20px 16px;text-align:left}
+.paypop .pp-st{display:inline-block;padding:6px 14px;border-radius:99px;font-weight:800;font-size:14px}
+.paypop .pp-st.ok{background:#dcfce7;color:#15803d}.paypop .pp-st.pend{background:#fef3c7;color:#b45309}.paypop .pp-st.err{background:#fee2e2;color:#b91c1c}
+.paypop .pp-amt{margin-top:10px;font-size:32px;font-weight:900;color:var(--tx)}
+.paypop .pp-sub{margin-top:2px;font-size:14px;color:var(--mu)}
+.paypop .pp-rows{margin-top:14px}
+.paypop .pp-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--bd);font-size:14px}
+.paypop .pp-row span{color:var(--mu);flex-shrink:0}
+.paypop .pp-row b{text-align:right;word-break:break-all}
+.paypop .pp-note{margin-top:12px;font-size:13px;line-height:1.6;color:var(--mu)}
+.paypop .pp-close{width:100%;margin-top:14px;padding:12px;border:0;border-radius:12px;background:var(--g);color:#fff;font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
 .am-co{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:#fff}
 .am-co b{font-size:15px;color:var(--tx);display:block}
 .am-co small{display:block;font-size:11px;color:var(--mu);margin-top:1px}
@@ -899,6 +914,8 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .am-gw-dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--bd);flex-shrink:0}
 .am-gwcd.on .am-gw-dot{border-color:var(--v);position:relative}
 .am-gwcd.on .am-gw-dot::after{content:'';position:absolute;inset:3px;border-radius:50%;background:var(--v)}
+.am-gwcd.man-hi{border-color:#f0b90b;background:#fffdf0}
+.am-gwcd.man-hi.on{border-color:#f0b90b;box-shadow:0 0 0 3px rgba(240,185,11,.28);background:#fff8db}
 .am-cancel{display:block;text-align:center;margin-top:14px;font-size:13px;font-weight:700;color:var(--v);text-decoration:underline;cursor:pointer}
 .am-foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--bd);font-size:12.5px;color:var(--mu)}
 .am-foot a{color:var(--v);font-weight:700;text-decoration:none}
@@ -3643,6 +3660,7 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
   <section class="am-box">
     <div class="am-h"><span class="ic"><svg class="i"><use href="#wal"/></svg></span><span><b>Add Money</b><small>কত টাকা যোগ করতে চান লিখুন</small></span></div>
     <div class="am-in"><span class="tk">৳</span><input id="amInp" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter amount" maxlength="6"></div>
+    <div class="am-usdt" id="amUsdt" hidden></div>
     <div class="am-qk" id="amQk">
       <button type="button" data-v="50">৳ 50</button><button type="button" data-v="100">৳ 100</button><button type="button" data-v="200">৳ 200</button>
       <button type="button" data-v="500">৳ 500</button><button type="button" data-v="1000">৳ 1000</button><button type="button" data-v="2000">৳ 2000</button>
@@ -3878,6 +3896,10 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
     </div>
     <button class="pclose" id="pclose"><svg class="i"><use href="#x"/></svg>CLOSE</button>
   </div>
+</div>
+
+<div class="pop" id="amPayPop" role="dialog" aria-modal="true">
+  <div class="pbox paypop" id="amPayPopBox"></div>
 </div>
 
 <script>
@@ -7238,7 +7260,22 @@ setInterval(fetchFreshAccountConfig, 15000);
   function $(id){return document.getElementById(id)}
   var loggedIn=!!window.__ffUser;
   var MIN=10, MAX=100000;
-  function toast(m){var t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(function(){t.classList.remove('show')},2400);}
+  // USDT রেট: USDT Buy প্রোডাক্টের ১ USDT প্যাকেজের দাম থেকে নেওয়া হয় (এখন ৳130) —
+  // অ্যাডমিন প্যানেলে ওই প্যাকেজের দাম বদলালে এখানকার হিসাবও বদলে যাবে। না পেলে 130 ধরা হয়।
+  var USDT_BDT_RATE_FALLBACK=130;
+  function usdtRate(){
+    var b=document.querySelector('#ubView .pk[data-name="1 USDT"]');
+    var v=b?parseFloat(b.getAttribute('data-price')):NaN;
+    return (isFinite(v)&&v>0)?v:USDT_BDT_RATE_FALLBACK;
+  }
+  // সাবমিট ফেইল হলে ইংরেজি টেকনিক্যাল লেখার বদলে পরিষ্কার বাংলা কারণ দেখাও
+  function friendlyErr(ex){
+    var m=String((ex&&ex.message)||'');
+    if(/failed to fetch|networkerror|load failed|network request failed/i.test(m)) return 'ইন্টারনেট বা সার্ভার সমস্যা — আবার চেষ্টা করুন';
+    if(/unexpected token|is not valid json|not valid json/i.test(m)) return 'সার্ভার থেকে সাড়া পাওয়া যায়নি — আবার চেষ্টা করুন';
+    return m||'অনুরোধ পাঠানো যায়নি';
+  }
+  function toast(m,ms){var t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(function(){t.classList.remove('show')},ms||2400);}
   function escHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
   // ---- ওয়ালেট ব্যালেন্স: এক জায়গা থেকে সব জায়গার ব্যালেন্স আপডেট ----
@@ -7266,6 +7303,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     p=p||{}; loggedIn=!!p.loggedIn;
     if(p.balance!=null) paintBalance(p.balance);
     ui();
+    if(loggedIn) loadHist(); // লগইনের পর সাম্প্রতিক Add Money লিস্টটা রিফ্রেশ করো (নইলে খালি দেখাতে পারে)
   };
   function ui(){
     $('amLg').style.display=loggedIn?'none':'flex';
@@ -7279,9 +7317,21 @@ setInterval(fetchFreshAccountConfig, 15000);
   // UddoktaPay কার্ড = সব চালু uddoktapay মাধ্যম (ছোট লোগোসহ, Auto Payment);
   // প্রতিটি manual মাধ্যম (যেমন Binance) নিজের আলাদা কার্ড পায়, TrxID + অ্যাডমিন Approve।
   var methods=[], selGw='uddoktapay'; // 'uddoktapay' বা কোনো manual মাধ্যমের id
+  var lastHist=[]; // সাম্প্রতিক Add Money লিস্ট (কোনোটায় টিপ দিলে বিস্তারিত দেখাতে)
   function uddoMethods(){ return methods.filter(function(m){ return m.type==='uddoktapay'; }); }
   function manualMethods(){ return methods.filter(function(m){ return m.type==='manual'; }); }
   function curAmount(){ var v=parseInt(($('amInp')||{value:''}).value,10); return (!v||v<0)?0:v; }
+  // Binance (ম্যানুয়াল) সিলেক্ট করা থাকলে টাকার পাশে কত USDT পাঠাতে হবে তা লাইভ দেখাও
+  function updateUsdt(){
+    var el=$('amUsdt'); if(!el) return;
+    var m=(selGw && selGw!=='uddoktapay') ? methods.filter(function(x){ return x.id===selGw; })[0] : null;
+    var isBin=m&&/binance/i.test(((m.name||'')+' '+(m.label||'')));
+    var amt=curAmount();
+    if(!isBin||!amt){ el.hidden=true; el.textContent=''; return; }
+    var rate=usdtRate();
+    el.hidden=false;
+    el.textContent='≈ '+(amt/rate).toFixed(2)+' USDT পাঠাতে হবে (১ USDT = ৳'+rate+')';
+  }
   function updatePayBtn(){
     var amtEl=$('amCoAmt'); if(amtEl) amtEl.textContent=String(curAmount());
     var goTx=$('amGoTx'); if(!goTx) return;
@@ -7317,7 +7367,8 @@ setInterval(fetchFreshAccountConfig, 15000);
       html+='<button type="button" class="am-gwcd'+(selGw==='uddoktapay'?' on':'')+'" data-gw="uddoktapay"><span class="am-gw-ic">'+logos+'</span><span class="am-gw-tx"><b>UddoktaPay</b><small>'+escHtml(names)+'</small></span><span class="am-gw-tag">Auto Payment</span><span class="am-gw-dot"></span></button>';
     }
     mans.forEach(function(m){
-      html+='<button type="button" class="am-gwcd'+(selGw===m.id?' on':'')+'" data-gw="'+escHtml(m.id)+'"><span class="am-gw-ic">'+gwLogoHtml(m)+'</span><span class="am-gw-tx"><b>'+escHtml(m.label||m.name)+'</b><small>ম্যানুয়াল পেমেন্ট</small></span><span class="am-gw-tag man">Manual</span><span class="am-gw-dot"></span></button>';
+      var isBin=/binance/i.test(((m.name||'')+' '+(m.label||'')));
+      html+='<button type="button" class="am-gwcd'+(isBin?' man-hi':'')+(selGw===m.id?' on':'')+'" data-gw="'+escHtml(m.id)+'"><span class="am-gw-ic">'+gwLogoHtml(m)+'</span><span class="am-gw-tx"><b>'+escHtml(m.label||m.name)+'</b><small>'+(isBin?'ম্যানুয়াল পেমেন্ট · USDT পাঠান':'ম্যানুয়াল পেমেন্ট')+'</small></span><span class="am-gw-tag man">Manual</span><span class="am-gw-dot"></span></button>';
     });
     box.innerHTML=html;
     updateGwUI();
@@ -7380,6 +7431,7 @@ setInterval(fetchFreshAccountConfig, 15000);
       info.hidden=true; tx.hidden=true;
     }
     updatePayBtn();
+    updateUsdt();
   }
   (function(){
     var box=$('amGw'); if(!box) return;
@@ -7409,28 +7461,63 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(k){ toast(map[k]); if(k==='paid') window.refreshWalletBalance(); }
   })();
 
-  // সাম্প্রতিক Add Money পেমেন্টের তালিকা
+  // সাম্প্রতিক Add Money পেমেন্টের তালিকা — প্রত্যেকটা এন্ট্রিতে টিপ দিলে বিস্তারিত (অবস্থা) দেখাবে
   function loadHist(){
     var box=$('amHistBox'); if(!box||!loggedIn) return;
     fetch('/api/payments/mine',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
       var list=(j&&j.payments)||[];
+      lastHist=list.slice(0,10);
       box.hidden=false;
       var el=$('amHist');
       if(!list.length){ el.innerHTML='<p style="color:var(--mu);font-size:13px;margin-top:10px">এখনো কোনো Add Money হয়নি।</p>'; return; }
-      el.innerHTML='<div class="am-hist">'+list.slice(0,10).map(function(p){
+      el.innerHTML='<div class="am-hist">'+lastHist.map(function(p,i){
         var st=p.status==='COMPLETED'?['ok','সম্পন্ন']:p.status==='PENDING'?['pend','যাচাই হচ্ছে']:['err',p.status||'ব্যর্থ'];
         var d=''; try{ d=new Date(p.date).toLocaleString('bn-BD',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }catch(e){}
         var sub=escHtml(p.method||'—')+(p.transaction_id?' · '+escHtml(p.transaction_id):'')+(d?' · '+d:'');
-        return '<div class="am-hrow"><span><b>৳ '+escHtml(p.amount)+'</b><small>'+sub+'</small></span><span class="st '+st[0]+'">'+st[1]+'</span></div>';
+        return '<div class="am-hrow tap" data-i="'+i+'" role="button" tabindex="0"><span><b>৳ '+escHtml(p.amount)+'</b><small>'+sub+'</small></span><span class="st '+st[0]+'">'+st[1]+'</span><span class="go">›</span></div>';
       }).join('')+'</div>';
     }).catch(function(){});
   }
   loadHist();
+  // কোনো পেমেন্টে টিপ দিলে তার বিস্তারিত (অবস্থা) পপআপে দেখাও
+  function payStatus(p){
+    if(p.status==='COMPLETED') return ['ok','সম্পন্ন','টাকা আপনার ওয়ালেটে যোগ হয়েছে।'];
+    if(p.status==='PENDING') return ['pend','যাচাই হচ্ছে','অ্যাডমিন যাচাই করছেন — যাচাই হলে টাকা আপনার ওয়ালেটে যোগ হবে।'];
+    if(p.status==='REJECTED') return ['err','বাতিল হয়েছে','এই পেমেন্টটি বাতিল হয়েছে — সঠিক Transaction Hash দিয়ে আবার চেষ্টা করুন।'];
+    return ['err',p.status||'ব্যর্থ','এই পেমেন্টটি সম্পন্ন হয়নি।'];
+  }
+  function fmtPayDate(ts){ try{ return new Date(ts).toLocaleString('bn-BD',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
+  function showPayDetail(p){
+    if(!p) return;
+    var st=payStatus(p);
+    var box=$('amPayPopBox'); if(!box) return;
+    box.innerHTML='<div style="text-align:center;padding-top:6px"><span class="pp-st '+st[0]+'">'+st[1]+'</span>'
+      +'<div class="pp-amt">৳ '+escHtml(p.amount)+'</div>'
+      +'<div class="pp-sub">'+escHtml(p.method||'Add Money')+'</div></div>'
+      +'<div class="pp-rows">'
+      +'<div class="pp-row"><span>Transaction Hash</span><b>'+escHtml(p.transaction_id||'—')+'</b></div>'
+      +'<div class="pp-row"><span>মাধ্যম</span><b>'+escHtml(p.method||'—')+(p.source==='manual'?' (ম্যানুয়াল)':' (অটো)')+'</b></div>'
+      +'<div class="pp-row"><span>তারিখ</span><b>'+escHtml(fmtPayDate(p.date))+'</b></div>'
+      +'<div class="pp-row"><span>Invoice</span><b>'+escHtml(p.invoice_id||'—')+'</b></div>'
+      +'</div><p class="pp-note">'+st[2]+'</p>'
+      +'<button type="button" class="pp-close" id="amPayPopClose">বন্ধ করুন</button>';
+    $('amPayPop').classList.add('show'); document.body.style.overflow='hidden';
+    var c=$('amPayPopClose'); if(c) c.onclick=closePayDetail;
+  }
+  function closePayDetail(){ var w=$('amPayPop'); if(w) w.classList.remove('show'); document.body.style.overflow=''; }
+  (function(){
+    var hb=$('amHistBox'); if(hb) hb.addEventListener('click',function(e){
+      var r=e.target.closest?e.target.closest('.am-hrow.tap'):null;
+      if(!r) return;
+      showPayDetail(lastHist[parseInt(r.getAttribute('data-i'),10)]);
+    });
+    var pp=$('amPayPop'); if(pp) pp.addEventListener('click',function(e){ if(e.target===pp) closePayDetail(); });
+  })();
 
   var inp=$('amInp'), qk=[].slice.call(document.querySelectorAll('#amQk button'));
   function mark(){ qk.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===inp.value); }); }
-  inp.addEventListener('input',function(){ inp.value=inp.value.replace(/[^0-9]/g,''); mark(); updatePayBtn(); });
-  qk.forEach(function(b){ b.onclick=function(){ inp.value=b.getAttribute('data-v'); mark(); updatePayBtn(); }; });
+  inp.addEventListener('input',function(){ inp.value=inp.value.replace(/[^0-9]/g,''); mark(); updatePayBtn(); updateUsdt(); });
+  qk.forEach(function(b){ b.onclick=function(){ inp.value=b.getAttribute('data-v'); mark(); updatePayBtn(); updateUsdt(); }; });
   $('amGo').onclick=function(){
     if(!loggedIn){ location.hash='login'; return; }
     if(!selGw){ toast('পেমেন্ট গেটওয়ে সিলেক্ট করুন'); return; }
@@ -7443,18 +7530,19 @@ setInterval(fetchFreshAccountConfig, 15000);
       var tx=$('amTxInp').value.trim();
       if(tx.length<4){ toast('সঠিক Transaction ID / Hash দিন'); $('amTxInp').focus(); return; }
       btn.disabled=true; $('amGoTx').textContent='পাঠানো হচ্ছে…';
-      fetch('/api/addmoney/manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method_id:selGw,amount:amt,transaction_id:tx})}).then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})}).then(function(o){
+      fetch('/api/addmoney/manual',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({method_id:selGw,amount:amt,transaction_id:tx})}).then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})}).then(function(o){
         if(!o.ok) throw new Error(o.j.error||'অনুরোধ পাঠানো যায়নি');
-        toast('অনুরোধ পাঠানো হয়েছে, অ্যাডমিন যাচাই করে ব্যালেন্স যোগ করবেন');
-        inp.value=''; $('amTxInp').value=''; mark(); loadHist(); resetGo();
-      }).catch(function(ex){ toast(ex.message); resetGo(); });
+        toast('অনুরোধ পাঠানো হয়েছে — যাচাই হচ্ছে',4000);
+        inp.value=''; $('amTxInp').value=''; mark(); updateUsdt(); loadHist(); resetGo();
+        var hb=$('amHistBox'); if(hb) hb.scrollIntoView({behavior:'smooth',block:'nearest'});
+      }).catch(function(ex){ toast(friendlyErr(ex),4000); resetGo(); });
       return;
     }
     btn.disabled=true; $('amGoTx').textContent='পেমেন্ট পেজে যাচ্ছি…';
-    fetch('/api/addmoney/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:amt})}).then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})}).then(function(o){
+    fetch('/api/addmoney/create',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:amt})}).then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})}).then(function(o){
       if(!o.ok||!o.j.payment_url) throw new Error(o.j.error||'পেমেন্ট শুরু করা যায়নি');
       location.href=o.j.payment_url;
-    }).catch(function(ex){ toast(ex.message); resetGo(); });
+    }).catch(function(ex){ toast(friendlyErr(ex),4000); resetGo(); });
   };
 
   var panel=$('accPanel');

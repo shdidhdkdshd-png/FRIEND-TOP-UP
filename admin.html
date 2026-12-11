@@ -246,6 +246,8 @@ main.sm{max-width:520px;padding:0}
 /* users list */
 .u-total{margin:2px 0 12px;font-size:13.5px;color:var(--mu)}
 .u-row{display:flex;align-items:center;gap:12px;background:#f6f9ff;border:1.5px solid var(--bd);border-radius:16px;padding:12px;margin-bottom:10px}
+.u-row.pay{cursor:pointer}
+.u-row.pay:active{transform:scale(.99)}
 .u-av{width:44px;height:44px;border-radius:50%;background:#dbeafe;color:var(--v);display:grid;place-items:center;flex-shrink:0;overflow:hidden}
 .u-av img{width:100%;height:100%;object-fit:cover}
 .u-av svg.i{width:22px;height:22px}
@@ -451,13 +453,19 @@ async function renderPayments(root){
     var ps=d.payments||[];
     if(!ps.length){list.innerHTML='<p class="u-empty">এখনো কোনো Add Money পেমেন্ট হয়নি।</p>';return}
     var total=ps.filter(function(p){return p.status==='COMPLETED'}).reduce(function(s,p){return s+(Number(p.amount)||0)},0);
-    list.innerHTML='<div class="u-total">মোট পেমেন্ট: <b>'+ps.length+'</b> · সম্পন্ন: <b>৳ '+total+'</b></div>'+ps.map(function(p){
+    list.innerHTML='<div class="u-total">মোট পেমেন্ট: <b>'+ps.length+'</b> · সম্পন্ন: <b>৳ '+total+'</b></div><p class="u-note" style="margin:0 0 10px">কোনো পেমেন্টে টিপ দিলে বিস্তারিত দেখাবে।</p>'+ps.map(function(p){
       var st=p.status==='COMPLETED'?['ok','সম্পন্ন']:p.status==='PENDING'?['pend','যাচাই হচ্ছে']:p.status==='REJECTED'?['err','বাতিল']:['err',p.status||'ব্যর্থ'];
       var who=esc(p.name||p.email||'—');
       var sub=[(p.source==='manual'?'Manual':'অটো'),esc(p.method||'—'),esc(p.sender_number||''),p.transaction_id?('Trx: '+esc(p.transaction_id)):'',fmtTs(p.date)].filter(Boolean).join(' · ');
       var act=(p.source==='manual'&&p.status==='PENDING')?'<div class="u-act"><button type="button" class="btn sm" data-appr="'+esc(p.invoice_id)+'">Approve</button><button type="button" class="btn sm danger" data-rjct="'+esc(p.invoice_id)+'">Reject</button></div>':'';
-      return '<div class="u-row"><span class="u-av">'+icon('wal')+'</span><span class="u-inf"><b>৳ '+esc(p.amount)+' — '+who+'</b><small>'+esc(p.email||'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+(st[0]==='ok'?'background:#dcfce7;color:#15803d':st[0]==='pend'?'background:#fef3c7;color:#b45309':'background:#fee2e2;color:#b91c1c')+'">'+st[1]+'</span></div>'+act;
+      return '<div class="u-row pay" data-inv="'+esc(p.invoice_id)+'"><span class="u-av">'+icon('wal')+'</span><span class="u-inf"><b>৳ '+esc(p.amount)+' — '+who+'</b><small>'+esc(p.email||'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+(st[0]==='ok'?'background:#dcfce7;color:#15803d':st[0]==='pend'?'background:#fef3c7;color:#b45309':'background:#fee2e2;color:#b91c1c')+'">'+st[1]+'</span></div>'+act;
     }).join('');
+    list.querySelectorAll('.u-row.pay').forEach(function(r){
+      r.onclick=function(){
+        var p=ps.filter(function(x){return x.invoice_id===r.getAttribute('data-inv')})[0];
+        if(p)openPayDetail(p,root);
+      };
+    });
     list.querySelectorAll('[data-appr]').forEach(function(b){
       b.onclick=async function(){
         b.disabled=true;
@@ -474,6 +482,40 @@ async function renderPayments(root){
       };
     });
   }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
+}
+
+// কোনো পেমেন্টে টিপ দিলে তার বিস্তারিত (অবস্থা) শিটে দেখাও — Approve/Reject সহ
+function openPayDetail(p,root){
+  var st=p.status==='COMPLETED'?['সম্পন্ন','background:#dcfce7;color:#15803d']:p.status==='PENDING'?['যাচাই হচ্ছে','background:#fef3c7;color:#b45309']:p.status==='REJECTED'?['বাতিল','background:#fee2e2;color:#b91c1c']:['ব্যর্থ','background:#fee2e2;color:#b91c1c'];
+  function row(k,v){return '<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--bd);font-size:14px"><span style="color:var(--mu);flex-shrink:0">'+k+'</span><b style="word-break:break-all;text-align:right">'+v+'</b></div>'}
+  openSheet('পেমেন্টের বিস্তারিত',function(b){
+    var h='<div style="text-align:center;padding:6px 0 4px"><span class="rn" style="'+st[1]+'">'+st[0]+'</span>'
+      +'<div style="font-size:32px;font-weight:900;margin-top:10px">৳ '+esc(p.amount)+'</div>'
+      +'<div style="font-size:14px;color:var(--mu);margin-top:2px">'+esc(p.method||'Add Money')+'</div></div><div style="margin-top:12px">'
+      +row('ইউজার',esc(p.name||'—')+(p.email?'<br><span style="font-weight:400;color:var(--mu)">'+esc(p.email)+'</span>':''))
+      +row('মাধ্যম',esc(p.method||'—')+(p.source==='manual'?' (ম্যানুয়াল)':' (অটো)'))
+      +row('Transaction Hash',esc(p.transaction_id||'—'))
+      +(p.sender_number?row('পাঠানোর নম্বর',esc(p.sender_number)):'')
+      +row('তারিখ',esc(fmtTs(p.date)))
+      +row('Invoice',esc(p.invoice_id||'—'))
+      +'</div>';
+    if(p.source==='manual'&&p.status==='PENDING'){
+      h+='<div style="display:flex;gap:10px;margin-top:16px"><button type="button" class="btn sm" id="pdAppr" style="flex:1">Approve</button><button type="button" class="btn sm danger" id="pdRjct" style="flex:1">Reject</button></div>';
+    }
+    b.innerHTML=h;
+    var ap=$('#pdAppr',b),rj=$('#pdRjct',b);
+    if(ap)ap.onclick=async function(){
+      ap.disabled=true;
+      try{await api('/api/admin/payments/approve',{invoice_id:p.invoice_id});toast('Approve হয়েছে, ব্যালেন্স যোগ হয়েছে','ok');closeSheet();renderPayments(root)}
+      catch(e){toast(e.message,'bad');ap.disabled=false}
+    };
+    if(rj)rj.onclick=async function(){
+      if(!window.confirm('এই পেমেন্টটি বাতিল করবেন?'))return;
+      rj.disabled=true;
+      try{await api('/api/admin/payments/reject',{invoice_id:p.invoice_id});toast('পেমেন্ট বাতিল হয়েছে','ok');closeSheet();renderPayments(root)}
+      catch(e){toast(e.message,'bad');rj.disabled=false}
+    };
+  });
 }
 
 // পেমেন্ট মাধ্যমের ব্র্যান্ড লোগো (ইনলাইন ব্যাজ — bKash গোলাপি, Nagad কমলা, Rocket বেগুনি, Upay নীল)
@@ -594,23 +636,32 @@ function loadImg(file){
   return new Promise(function(ok,no){
     var u=URL.createObjectURL(file),i=new Image();
     i.onload=function(){URL.revokeObjectURL(u);ok(i)};
-    i.onerror=function(){URL.revokeObjectURL(u);no(new Error('Could not read the image'))};
+    i.onerror=function(){URL.revokeObjectURL(u);no(new Error('ছবিটা খোলা যায়নি — PNG, JPG বা WEBP ছবি দিন'))};
     i.src=u;
   });
 }
 async function prepImage(file,maxDim,square,forceJpg){
-  if(!/^image\/(png|jpeg|webp)$/.test(file.type))throw new Error('Only PNG, JPG or WEBP images are allowed');
+  // আপলোডের নিয়ম: শুধু PNG / JPG / WEBP, আর সেভের পর ফাইল ৩MB-র ছোট হতে হবে
+  if(file.size>15*1024*1024)throw new Error('ছবিটা অনেক বড় (১৫MB-র বেশি) — ছোট ছবি দিন');
+  if(file.type&&!/^image\/(png|jpeg|webp)$/.test(file.type))throw new Error('শুধু PNG, JPG বা WEBP ছবি দেওয়া যাবে');
   var img=await loadImg(file);
-  var sw=img.naturalWidth,sh=img.naturalHeight,sx=0,sy=0;
-  if(square){var s=Math.min(sw,sh);sx=(sw-s)/2;sy=(sh-s)/2;sw=sh=s}
-  var sc=Math.min(1,maxDim/Math.max(sw,sh));
-  var w=Math.max(1,Math.round(sw*sc)),h=Math.max(1,Math.round(sh*sc));
-  var c=document.createElement('canvas');c.width=w;c.height=h;
-  var x=c.getContext('2d');
-  var png=file.type==='image/png'&&!forceJpg;
-  if(!png){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
-  x.drawImage(img,sx,sy,sw,sh,0,0,w,h);
-  return c.toDataURL(png?'image/png':'image/jpeg',0.9);
+  function enc(dim,q,jpg){
+    var sw=img.naturalWidth,sh=img.naturalHeight,sx=0,sy=0;
+    if(square){var s=Math.min(sw,sh);sx=(sw-s)/2;sy=(sh-s)/2;sw=sh=s}
+    var sc=Math.min(1,dim/Math.max(sw,sh));
+    var w=Math.max(1,Math.round(sw*sc)),h=Math.max(1,Math.round(sh*sc));
+    var c=document.createElement('canvas');c.width=w;c.height=h;
+    var x=c.getContext('2d');
+    var png=file.type==='image/png'&&!forceJpg&&!jpg;
+    if(!png){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
+    x.drawImage(img,sx,sy,sw,sh,0,0,w,h);
+    return c.toDataURL(png?'image/png':'image/jpeg',q);
+  }
+  function bytes(u){return Math.floor((u.length-(u.indexOf(',')+1))*3/4)}
+  var out=enc(maxDim,0.9,false);
+  if(bytes(out)>2800000)out=enc(Math.round(maxDim*0.7),0.75,true); // বড় PNG হলে ছোট করে JPEG-এ নাও
+  if(bytes(out)>3000000)throw new Error('ছবিটা অনেক বড় — ছোট বা হালকা ছবি দিন');
+  return out;
 }
 
 function imageCard(o){
@@ -624,7 +675,7 @@ function imageCard(o){
        '<label class="drop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden>'+
          'Choose an image or drop it here<small>'+esc(o.hint)+'</small></label>'+
        '<div class="btns">'+
-         '<button type="button" class="btn sm" data-a="save" disabled>'+icon('save','width:16px;height:16px')+'Save</button>'+
+         '<button type="button" class="btn sm" data-a="save" disabled>'+icon('save','width:16px;height:16px')+'সেভ করুন</button>'+
          '<button type="button" class="btn ghost sm" data-a="reset" style="display:none">'+icon('undo','width:16px;height:16px')+'Default</button>'+
        '</div>'+
      '</div>'+
@@ -644,7 +695,8 @@ function imageCard(o){
     if(!f)return;
     try{
       pending=await prepImage(f,o.maxDim,o.square);
-      im.src=pending;tag.textContent='New (not saved)';saveBtn.disabled=false;
+      im.src=pending;tag.textContent='আপলোড হচ্ছে…';saveBtn.disabled=true;
+      await doSave(); // ছবি বাছলেই সঙ্গে সঙ্গে সেভ হবে — আলাদা করে Save চাপতে হবে না
     }catch(e){toast(e.message,'bad')}
   }
   file.onchange=function(){pick(file.files[0]);file.value=''};
@@ -652,17 +704,17 @@ function imageCard(o){
   ['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove('over')})});
   drop.addEventListener('drop',function(e){pick(e.dataTransfer.files[0])});
 
-  saveBtn.onclick=async function(){
-    if(!pending)return;
+  async function doSave(){
+    if(!pending)return false;
     saveBtn.disabled=true;var old=saveBtn.innerHTML;saveBtn.innerHTML='<span class="spin"></span>';
     try{
       state.cfg=await api('/api/admin/upload',{kind:o.key,dataUrl:pending});
-      toast('Saved, the website is updated','ok');
-
+      toast('সেভ হয়েছে — ওয়েবসাইটে ছবি বদলে গেছে','ok');
       if(o.after)o.after();
-    }catch(e){toast(e.message,'bad')}
-    saveBtn.innerHTML=old;showCurrent();
-  };
+    }catch(e){toast(e.message,'bad');saveBtn.innerHTML=old;saveBtn.disabled=false;tag.textContent='সেভ হয়নি — আবার সেভ করুন';return false}
+    saveBtn.innerHTML=old;showCurrent();return true;
+  }
+  saveBtn.onclick=function(){doSave()};
   rstBtn.onclick=async function(){
     if(!confirm('Restore the default image?'))return;
     rstBtn.disabled=true;
@@ -754,7 +806,7 @@ function editLogo(){
     b.appendChild(imageCard({
       key:'logo',title:'Website logo',round:false,maxDim:512,square:false,
       desc:'Changing this updates both the logo at the top of the main website and the browser icon (favicon).',
-      hint:'PNG / JPG / WEBP, max 3MB',
+      hint:'PNG / JPG / WEBP, সর্বোচ্চ ৩MB — ছবি দিলেই সঙ্গে সঙ্গে সেভ হবে',
       after:function(){drawSite()}
     }));
   });
@@ -815,13 +867,13 @@ async function pickBanner(inp,mk,b){
   try{
     var d=await prepImage(f,1400,false,true);
     state.cfg=await api('/api/admin/banner',mk(d));
-    drawSite();toast('Saved, the website is updated','ok');
+    drawSite();toast('সেভ হয়েছে — ওয়েবসাইট আপডেট হয়েছে','ok');
   }catch(e){toast(e.message,'bad')}
   drawBannerList(b);
 }
 async function bannerCall(body,b){
   b.classList.add('busy');
-  try{state.cfg=await api('/api/admin/banner',body);drawSite();toast('Saved','ok')}catch(e){toast(e.message,'bad')}
+  try{state.cfg=await api('/api/admin/banner',body);drawSite();toast('সেভ হয়েছে','ok')}catch(e){toast(e.message,'bad')}
   drawBannerList(b);
 }
 
@@ -885,7 +937,7 @@ function editText(id){
 function editPop(){
   openSheet('Edit popup',function(b){
     b.appendChild(imageCard({key:'pop',num:1,title:'Popup picture',round:false,maxDim:900,square:false,
-      desc:'The picture on the popup that opens when the website loads.',hint:'PNG / JPG / WEBP, max 3MB',after:function(){drawSite()}}));
+      desc:'The picture on the popup that opens when the website loads.',hint:'PNG / JPG / WEBP, সর্বোচ্চ ৩MB — ছবি দিলেই সঙ্গে সঙ্গে সেভ হবে',after:function(){drawSite()}}));
     b.appendChild(textBlock('pop',closeSheet,2));
   });
 }
@@ -907,7 +959,7 @@ function drawProduct(b,key){
   /* 1. Picture */
   b.appendChild(imageCard({key:p.img,num:n++,title:'Picture',round:false,maxDim:800,square:true,
     desc:'Shown on the home card and at the top of this page. It is cropped to a square (1:1) automatically.',
-    hint:'A square image works best',after:refresh}));
+    hint:'বর্গাকার (১:১) ছবি ভালো দেখায় — PNG / JPG / WEBP, সর্বোচ্চ ৩MB, ছবি দিলেই সঙ্গে সঙ্গে সেভ হবে',after:refresh}));
 
   /* 2. Names */
   var d=sc(n++,'edit','Names & badge','Texts shown for this product');
