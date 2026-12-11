@@ -409,6 +409,30 @@
           "price": 55965
         }
       ]
+    },
+    "ms": {
+      "packages": [
+        {
+          "label": "130 Shell",
+          "name": "130 Shell",
+          "price": 375
+        },
+        {
+          "label": "390 Shell",
+          "name": "390 Shell",
+          "price": 1120
+        },
+        {
+          "label": "650 Shell",
+          "name": "650 Shell",
+          "price": 1410
+        },
+        {
+          "label": "1300 Shell",
+          "name": "1300 Shell",
+          "price": 2750
+        }
+      ]
     }
   },
   "texts": {
