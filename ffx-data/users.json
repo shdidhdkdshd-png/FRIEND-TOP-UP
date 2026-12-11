@@ -32,14 +32,14 @@
       "sub": "pw:yyar",
       "username": "yyar",
       "email": "j80362587@gmail.com",
-      "name": "yyar",
-      "picture": "",
+      "name": "Jobayar",
+      "picture": "https://lh3.googleusercontent.com/a/ACg8ocIy1SUT1-dS-pb-Zxg1MfCnm1_kwUltkmHvCVyZLTzFke66Xg=s96-c",
       "passHash": "2e149b9dcb765fdf42c5a00650bc5435cfd2dca06baa3c8b3c1ad6949dde3a93333f4c10b5c49c69b216bcabb51baeafacf5a0146646c510a90d4e77449fabfe",
       "salt": "a8ad24afe8a17ad3f510984b5aff7078",
       "method": "password",
       "firstSeen": 1796899756395,
-      "lastSeen": 1796899756395,
-      "logins": 1,
+      "lastSeen": 1797028670540,
+      "logins": 2,
       "balance": 0
     },
     {
