@@ -345,6 +345,70 @@
           "price": 13850
         }
       ]
+    },
+    "imo": {
+      "packages": [
+        {
+          "label": "10 Diamonds",
+          "name": "10 Diamonds",
+          "price": 33
+        },
+        {
+          "label": "100 Diamonds",
+          "name": "100 Diamonds",
+          "price": 275
+        },
+        {
+          "label": "160 Diamonds",
+          "name": "160 Diamonds",
+          "price": 445
+        },
+        {
+          "label": "210 Diamonds",
+          "name": "210 Diamonds",
+          "price": 570
+        },
+        {
+          "label": "420 Diamonds",
+          "name": "420 Diamonds",
+          "price": 1130
+        },
+        {
+          "label": "840 Diamonds",
+          "name": "840 Diamonds",
+          "price": 2260
+        },
+        {
+          "label": "1,680 Diamonds",
+          "name": "1,680 Diamonds",
+          "price": 4625
+        },
+        {
+          "label": "2,100 Diamonds",
+          "name": "2,100 Diamonds",
+          "price": 5600
+        },
+        {
+          "label": "4,200 Diamonds",
+          "name": "4,200 Diamonds",
+          "price": 11325
+        },
+        {
+          "label": "8,400 Diamonds",
+          "name": "8,400 Diamonds",
+          "price": 22455
+        },
+        {
+          "label": "16,800 Diamonds",
+          "name": "16,800 Diamonds",
+          "price": 44755
+        },
+        {
+          "label": "21,000 Diamonds",
+          "name": "21,000 Diamonds",
+          "price": 55965
+        }
+      ]
     }
   },
   "texts": {
