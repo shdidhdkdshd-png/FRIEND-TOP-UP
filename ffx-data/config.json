@@ -489,6 +489,35 @@
         "একবার অর্ডার সাবমিট করার পর বাতিল বা রিফান্ড করা হয় না।",
         "যেকোনো সমস্যায় অর্ডারের স্ক্রিনশট সহ টেলিগ্রামে যোগাযোগ করুন।"
       ]
+    },
+    "vb": {
+      "packages": [
+        {
+          "label": "Facebook",
+          "name": "Facebook",
+          "price": 1100
+        },
+        {
+          "label": "Instagram",
+          "name": "Instagram",
+          "price": 990
+        },
+        {
+          "label": "Threads",
+          "name": "Threads",
+          "price": 690
+        },
+        {
+          "label": "WhatsApp",
+          "name": "WhatsApp",
+          "price": 850
+        },
+        {
+          "label": "Telegram",
+          "name": "Telegram",
+          "price": 1200
+        }
+      ]
     }
   },
   "texts": {
