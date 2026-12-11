@@ -59,7 +59,9 @@
       ]
     }
   },
-  "texts": null,
+  "texts": {
+    "siteName": "ADMIN_JOBAYAR—BHAI 👍"
+  },
   "paymentMethods": [
     {
       "id": "bkash",
