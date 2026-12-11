@@ -28,51 +28,14 @@
     "uc": "img-uc-1796852796837.png",
     "tk": "img-tk-1796936254172.png",
     "imo": "img-imo-1796936270453.png",
-    "pop": "img-pop-1796935939207.png",
     "yp": "img-yp-1797024848931.jpg",
     "cr": "img-cr-1797025019395.png",
     "ad": "img-ad-1797025083396.jpg",
-    "ub": "img-ub-1797026617740.png"
+    "ub": "img-ub-1797026617740.png",
+    "pop": "img-pop-1796935939207.png",
+    "pm": "img-pm-1797027935707.jpg"
   },
   "prod": {
-    "yp": {
-      "packages": [
-        {
-          "label": "1 Month Non-Renewable",
-          "name": "1 Month Non-Renewable",
-          "price": 80
-        },
-        {
-          "label": "1 Month Renewable",
-          "name": "1 Month Renewable",
-          "price": 150
-        },
-        {
-          "label": "3 Month Renewable",
-          "name": "3 Month Renewable",
-          "price": 450
-        },
-        {
-          "label": "6 Month Renewable",
-          "name": "6 Month Renewable",
-          "price": 900
-        }
-      ]
-    },
-    "mc": {
-      "packages": [
-        {
-          "label": "Virtual MasterCard",
-          "name": "Virtual MasterCard",
-          "price": 1500
-        },
-        {
-          "label": "Virtual VisaCard",
-          "name": "Virtual VisaCard",
-          "price": 1500
-        }
-      ]
-    },
     "ff": {
       "packages": [
         {
@@ -517,6 +480,44 @@
           "label": "Telegram",
           "name": "Telegram",
           "price": 1200
+        }
+      ]
+    },
+    "yp": {
+      "packages": [
+        {
+          "label": "1 Month Non-Renewable",
+          "name": "1 Month Non-Renewable",
+          "price": 80
+        },
+        {
+          "label": "1 Month Renewable",
+          "name": "1 Month Renewable",
+          "price": 150
+        },
+        {
+          "label": "3 Month Renewable",
+          "name": "3 Month Renewable",
+          "price": 450
+        },
+        {
+          "label": "6 Month Renewable",
+          "name": "6 Month Renewable",
+          "price": 900
+        }
+      ]
+    },
+    "mc": {
+      "packages": [
+        {
+          "label": "Virtual MasterCard",
+          "name": "Virtual MasterCard",
+          "price": 1500
+        },
+        {
+          "label": "Virtual VisaCard",
+          "name": "Virtual VisaCard",
+          "price": 1500
         }
       ]
     }
