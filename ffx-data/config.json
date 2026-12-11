@@ -57,6 +57,20 @@
           "price": 900
         }
       ]
+    },
+    "mc": {
+      "packages": [
+        {
+          "label": "Virtual MasterCard",
+          "name": "Virtual MasterCard",
+          "price": 1490
+        },
+        {
+          "label": "Virtual VisaCard",
+          "name": "Virtual VisaCard",
+          "price": 1420
+        }
+      ]
     }
   },
   "texts": {
