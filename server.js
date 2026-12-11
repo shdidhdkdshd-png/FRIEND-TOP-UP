@@ -92,6 +92,7 @@ const PRODUCTS = [
   { key: 'ub', view: 'ubView', hash: 'usdt-buy', grid: 'ubPkGrid', img: 'ub' },
   { key: 'us', view: 'usView', hash: 'usdt-sell', grid: 'usPkGrid', img: 'us' },
   { key: 'mc', view: 'mcView', hash: 'mastercard', grid: 'mcPkGrid', img: 'mc' },
+  { key: 'pm', view: 'pmView', hash: 'pubg-mobile', grid: 'pmPkGrid', img: 'pm' },
 ];
 
 const IMAGES = {
@@ -125,6 +126,7 @@ const IMAGES = {
   ub:       { file: 'USDT BUY.jpg',       prefix: 'img-ub' },
   us:       { file: 'USDT SELL.jpg',      prefix: 'img-us' },
   mc:       { file: 'MASTERCARD.jpg',     prefix: 'img-mc' },
+  pm:       { file: 'PUBG MOBILE.jpg',    prefix: 'img-pm' },
   pop:      { file: 'Notification.jpg',       prefix: 'img-pop' }
 };
 const IMG_KEYS = Object.keys(IMAGES);
