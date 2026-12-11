@@ -63,12 +63,12 @@
         {
           "label": "Virtual MasterCard",
           "name": "Virtual MasterCard",
-          "price": 1490
+          "price": 1500
         },
         {
           "label": "Virtual VisaCard",
           "name": "Virtual VisaCard",
-          "price": 1420
+          "price": 1500
         }
       ]
     }
