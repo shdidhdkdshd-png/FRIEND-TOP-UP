@@ -6,7 +6,20 @@
     "banner-1796936904888-327.jpg",
     "default:Banner 3.jpg"
   ],
-  "quick": null,
+  "quick": [
+    {
+      "label": "Telegram",
+      "url": "https://t.me/friendtopup"
+    },
+    {
+      "label": "Join Group",
+      "url": ""
+    },
+    {
+      "label": "YouTube",
+      "url": ""
+    }
+  ],
   "images": {
     "uid": "img-uid-1796934883717.png",
     "wm": "img-wm-1796934861311.png",
