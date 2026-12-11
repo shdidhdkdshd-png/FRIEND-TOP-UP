@@ -281,6 +281,70 @@
           "price": 445
         }
       ]
+    },
+    "ef": {
+      "packages": [
+        {
+          "label": "Hamza Choudhury Pack",
+          "name": "Hamza Choudhury Pack",
+          "price": 110
+        },
+        {
+          "label": "Luis Suarez",
+          "name": "Luis Suarez",
+          "price": 125
+        },
+        {
+          "label": "Iker Casillas",
+          "name": "Iker Casillas",
+          "price": 305
+        },
+        {
+          "label": "100 Coins",
+          "name": "100 Coins",
+          "price": 120
+        },
+        {
+          "label": "300 Coins",
+          "name": "300 Coins",
+          "price": 335
+        },
+        {
+          "label": "500 Coins",
+          "name": "500 Coins",
+          "price": 545
+        },
+        {
+          "label": "1,000 Coins",
+          "name": "1,000 Coins",
+          "price": 1075
+        },
+        {
+          "label": "2,000 Coins",
+          "name": "2,000 Coins",
+          "price": 2075
+        },
+        {
+          "label": "3,000 Coins",
+          "name": "3,000 Coins",
+          "price": 3050
+        },
+        {
+          "label": "5,000 Coins",
+          "name": "5,000 Coins",
+          "price": 4935
+        },
+        {
+          "label": "10,000 Coins",
+          "name": "10,000 Coins",
+          "price": 9455
+        },
+        {
+          "label": "15,000 Coins",
+          "name": "15,000 Coins",
+          "price": 13850
+        }
+      ]
     }
   },
   "texts": {
