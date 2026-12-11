@@ -435,6 +435,53 @@
       ]
     },
     "up": {
+      "packages": [
+        {
+          "label": "25 Diamonds",
+          "name": "25 Diamonds",
+          "price": 20
+        },
+        {
+          "label": "50 Diamonds",
+          "name": "50 Diamonds",
+          "price": 35
+        },
+        {
+          "label": "115 Diamonds",
+          "name": "115 Diamonds",
+          "price": 79
+        },
+        {
+          "label": "240 Diamonds",
+          "name": "240 Diamonds",
+          "price": 158
+        },
+        {
+          "label": "610 Diamonds",
+          "name": "610 Diamonds",
+          "price": 400
+        },
+        {
+          "label": "1240 Diamonds",
+          "name": "1240 Diamonds",
+          "price": 800
+        },
+        {
+          "label": "2530 Diamonds",
+          "name": "2530 Diamonds",
+          "price": 1610
+        },
+        {
+          "label": "Weekly Membership",
+          "name": "Weekly Membership",
+          "price": 158
+        },
+        {
+          "label": "Monthly Membership",
+          "name": "Monthly Membership",
+          "price": 800
+        }
+      ],
       "rules": [
         "সঠিক WhatsApp নম্বর দিয়ে অর্ডার করুন। ভুল নম্বর দিলে অ্যাডমিন আপনার সাথে যোগাযোগ করতে পারবে না।",
         "অর্ডার করার আগে প্যাকেজ আর দাম ভালো করে দেখে নিন।",
