@@ -11,7 +11,7 @@ const GOOGLE_CLIENT_SECRET = (process.env['GOOGLE-CLIENT-SECRET'] || process.env
 // ===== UddoktaPay (Add Money) =====
 const UDDOKTAPAY_API_KEY = (process.env.UDDOKTAPAY_API_KEY || '').trim();
 const UDDOKTAPAY_BASE_URL = (process.env.UDDOKTAPAY_BASE_URL || 'https://friendtopup.paymently.io').trim().replace(/\/$/, '');
-const SITE_URL = 'https://friend-top-up-xcr7.onrender.com';
+const SITE_URL = 'https://friendtopup.cv';
 const AM_MIN = 10;
 const AM_MAX = 100000;
 
