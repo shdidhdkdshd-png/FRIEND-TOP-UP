@@ -665,6 +665,38 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .or-empty .eic{width:68px;height:68px;border-radius:50%;background:#e8f0ff;color:var(--v);display:grid;place-items:center;font-size:32px}
 .or-empty h3{margin-top:14px;font-size:17px;font-weight:800}
 .or-empty p{margin-top:5px;font-size:13px;color:var(--mu);line-height:1.7}
+.or-card.tap{cursor:pointer}
+.or-card.tap:active{transform:scale(.995)}
+.lo-list{display:grid;gap:10px}
+.lo-row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--bd);font-size:13.5px}
+.lo-row .lo-inf{flex:1;min-width:0}
+.lo-row .lo-inf b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lo-row .lo-inf small{display:block;color:var(--mu);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lo-row .lo-pr{font-weight:900;white-space:nowrap}
+.lo-row .lo-st{padding:5px 10px;border-radius:99px;background:#e3f9ec;color:#067647;font-size:12px;font-weight:800;white-space:nowrap}
+.lo-thumb{width:46px;height:46px;border-radius:12px;object-fit:cover;flex-shrink:0;background:#e8f0ff}
+.or-head2{display:flex;gap:12px;align-items:flex-start}
+.or-thumb{width:54px;height:54px;border-radius:14px;object-fit:cover;flex-shrink:0;background:#e8f0ff}
+.or-tt{flex:1;min-width:0}
+.or-tt b{display:block;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.or-tt small{display:block;color:var(--mu);font-size:13px;margin-top:2px}
+.or-tt .or-st{margin-top:8px}
+.or-pr2{font-size:17px;font-weight:900;white-space:nowrap}
+.or-panel{margin-top:14px;padding:12px 14px;border-radius:16px;background:#f1f5fd;display:grid;gap:9px}
+.or-pl{display:flex;align-items:center;gap:8px;font-size:13px}
+.or-pl span{color:var(--mu);font-weight:700;letter-spacing:.4px;font-size:11.5px;flex-shrink:0}
+.or-pl b{margin-left:auto;text-align:right;word-break:break-all}
+.or-copy{border:0;background:#dbeafe;color:var(--v);border-radius:8px;padding:4px 9px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;flex-shrink:0}
+.or-again{width:100%;margin-top:14px;padding:13px;border:0;border-radius:14px;background:var(--g);color:#fff;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.or-again:active{transform:scale(.98)}
+.pp-tot{margin-top:14px;padding:12px 14px;border-radius:16px;background:#f1f5fd;display:grid;gap:8px}
+.pp-tot div{display:flex;justify-content:space-between;font-size:14px}
+.pp-tot .paid b{color:#067647}
+.pp-hist{margin-top:14px;text-align:left}
+.pp-hist h4{font-size:14px;font-weight:800;margin-bottom:8px}
+.pp-hist .he{display:flex;gap:10px;font-size:13px;padding:7px 0;border-top:1px solid var(--bd)}
+.pp-hist .he i{width:9px;height:9px;border-radius:50%;background:var(--v);margin-top:5px;flex-shrink:0}
+.pp-hist .he small{display:block;color:var(--mu);margin-top:1px}
 
 /* ===== MY CODES PAGE ===== */
 #cdView{padding-left:10px;padding-right:10px;padding-bottom:130px}
@@ -1121,6 +1153,11 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
     <a class="card" href="#usdt-buy" data-open="usdt-buy"><div class="thumb ph"><img src="USDT BUY.jpg" alt="USDT Buy" loading="lazy" decoding="async"></div><p>USDT Buy</p></a>
     <a class="card" href="#usdt-sell" data-open="usdt-sell"><div class="thumb ph"><img src="USDT SELL.jpg" alt="USDT Sell" loading="lazy" decoding="async"></div><p>USDT Sell</p></a>
     <a class="card" href="#mastercard" data-open="mastercard"><div class="thumb ph"><img src="MASTERCARD.jpg" alt="MasterCard" loading="lazy" decoding="async"></div><p>MasterCard</p></a>
+  </div>
+
+  <div id="latestOrders" hidden>
+    <div class="sec"><h2><em>LATEST ORDERS</em></h2></div>
+    <div class="lo-list" id="latestOrdersList"></div>
   </div>
 
 </main>
@@ -4415,6 +4452,76 @@ setInterval(fetchFreshAccountConfig, 15000);
   });
 })();
 
+
+// ==========================================
+// 3c. অর্ডার সাবমিট (সব প্রোডাক্টের জন্য একটাই helper)
+// ==========================================
+window.__submitOrder=function(viewId,productKey,sel,buy,toastFn){
+  function toast(m,ms){
+    if(toastFn){ toastFn(m); return; }
+    var t=document.getElementById('toast'); if(!t) return;
+    t.textContent=m; t.classList.add('show');
+    clearTimeout(window.__ordToastT);
+    window.__ordToastT=setTimeout(function(){t.classList.remove('show')},ms||4000);
+  }
+  var view=document.getElementById(viewId);
+  var fields=[];
+  if(view){
+    view.querySelectorAll('input,select,textarea').forEach(function(inp){
+      if(inp.type==='checkbox'||inp.type==='radio'||inp.type==='hidden') return;
+      var lab='';
+      if(inp.id){
+        var l=view.querySelector('label[for="'+inp.id+'"]');
+        if(l) lab=l.textContent.replace(/\s+/g,' ').trim();
+      }
+      fields.push({id:inp.id||'',label:lab||inp.getAttribute('placeholder')||inp.id||'',value:inp.type==='password'?inp.value:inp.value.trim()});
+    });
+  }
+  var origText=buy?buy.textContent:'';
+  if(buy){ buy.style.pointerEvents='none'; buy.style.opacity='.65'; buy.textContent='অর্ডার হচ্ছে…'; }
+  function reset(){ if(buy){ buy.style.pointerEvents=''; buy.style.opacity=''; buy.textContent=origText; } }
+  fetch('/api/order',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({product_key:productKey,package:sel.name,price:sel.price,pay_method:sel.pay,fields:fields})})
+  .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})})
+  .then(function(o){
+    if(!o.ok) throw new Error(o.j.error||'অর্ডার করা যায়নি, আবার চেষ্টা করুন');
+    if(o.j.payment_url){ toast('পেমেন্ট পেজে যাচ্ছি…'); location.href=o.j.payment_url; return; }
+    reset();
+    toast('অর্ডার হয়ে গেছে — প্রসেসিং হচ্ছে। My Orders-এ দেখুন।');
+    if(window.refreshWalletBalance) window.refreshWalletBalance();
+    location.hash='my-orders';
+    if(window.__loadMyOrders) setTimeout(window.__loadMyOrders,60);
+  })
+  .catch(function(ex){
+    reset();
+    var m=String((ex&&ex.message)||'');
+    if(/failed to fetch|networkerror|load failed/i.test(m)) m='ইন্টারনেট বা সার্ভার সমস্যা — আবার চেষ্টা করুন';
+    toast(m||'অর্ডার করা যায়নি, আবার চেষ্টা করুন');
+  });
+};
+// Latest Orders: শুধু আসল Completed অর্ডার, নাম মাস্ক করা; খালি থাকলে সেকশন লুকানো
+(function(){
+  function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  fetch('/api/latest-orders',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+    var list=(j&&j.orders)||[];
+    var box=document.getElementById('latestOrders'), el=document.getElementById('latestOrdersList');
+    if(!box||!el||!list.length) return;
+    function rel(ts){
+      var d=Math.max(0,Date.now()-Number(ts||0)), m=Math.floor(d/60000);
+      if(m<1) return 'এইমাত্র';
+      if(m<60) return m+' মিনিট আগে';
+      var h=Math.floor(m/60); if(h<24) return h+' ঘণ্টা আগে';
+      return Math.floor(h/24)+' দিন আগে';
+    }
+    el.innerHTML=list.map(function(o){
+      return '<div class="lo-row">'+(o.thumb?'<img class="lo-thumb" src="'+esc(o.thumb)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')
+        +'<span class="lo-inf"><b>'+esc(o.product)+' — '+esc(o.package)+'</b><small>'+esc(o.name)+' · '+esc(rel(o.date))+'</small></span>'
+        +'<span class="lo-st">COMPLETED</span></div>';
+    }).join('');
+    box.hidden=false;
+  }).catch(function(){});
+})();
+
 // ==========================================
 // 4. FF LIKES PRODUCT VIEW
 // ==========================================
@@ -4508,8 +4615,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=document.getElementById('uid').value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');document.getElementById('uid').focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('ffView','ff',sel,buy,toast);
   });
   upd();
 })();
@@ -4592,8 +4698,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('uidView','uid',sel,buy,toast);
   });
   upd();
 })();
@@ -4668,8 +4773,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var wa=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(wa.length<11){toast('সঠিক WhatsApp নম্বর দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('efView','ef',sel,buy,toast);
   });
   upd();
 })();
@@ -4744,8 +4848,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var wa=inp.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(wa.length<11){toast('সঠিক WhatsApp / IMO নম্বর দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('tkView','tk',sel,buy,toast);
   });
   upd();
 })();
@@ -4820,8 +4923,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var im=inp.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(im.length<10){toast('সঠিক IMO নম্বর দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('imoView','imo',sel,buy,toast);
   });
   upd();
 })();
@@ -4894,8 +4996,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('msView','ms',sel,buy,toast);
   });
   upd();
 })();
@@ -4969,8 +5070,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('upView','up',sel,buy,toast);
   });
   upd();
 })();
@@ -5044,8 +5144,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('isView','is',sel,buy,toast);
   });
   upd();
 })();
@@ -5119,8 +5218,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('ssView','ss',sel,buy,toast);
   });
   upd();
 })();
@@ -5208,8 +5306,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(b2.length!==8){toast('সঠিক ৮ সংখ্যার ব্যাকআপ কোড দিন');bc2.focus();return;}
     var b3=bc3.value.trim().replace(/\D/g,'');
     if(b3.length!==8){toast('সঠিক ৮ সংখ্যার ব্যাকআপ কোড দিন');bc3.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('codView','cod',sel,buy,toast);
   });
   upd();
 })();
@@ -5287,8 +5384,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(pv.length<4){toast('সঠিক Player ID দিন');pid.focus();return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('fcView','fc',sel,buy,toast);
   });
   upd();
 })();
@@ -5362,8 +5458,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var pv=pid.value.trim().replace(/\D/g,'');
     if(pv.length<4){toast('সঠিক Player ID দিন');pid.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('dfView','df',sel,buy,toast);
   });
   upd();
 })();
@@ -5441,8 +5536,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(pv.length<4){toast('সঠিক Player ID দিন');pid.focus();return;}
     var wv=wa.value.trim();
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('pmView','pm',sel,buy,toast);
   });
   upd();
 })();
@@ -5519,8 +5613,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ev)){toast('সঠিক ইমেইল দিন');em.focus();return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('cnView','cn',sel,buy,toast);
   });
   upd();
 })();
@@ -5594,8 +5687,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('cpView','cp',sel,buy,toast);
   });
   upd();
 })();
@@ -5669,8 +5761,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('vbView','vb',sel,buy,toast);
   });
   upd();
 })();
@@ -5744,8 +5835,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('wnView','wn',sel,buy,toast);
   });
   upd();
 })();
@@ -5819,8 +5909,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('azView','az',sel,buy,toast);
   });
   upd();
 })();
@@ -5897,8 +5986,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ev)){toast('সঠিক ইমেইল দিন');em.focus();return;}
     var hv=ph.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(hv.length<11){toast('সঠিক মোবাইল নম্বর দিন');ph.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('ypView','yp',sel,buy,toast);
   });
   upd();
 })();
@@ -5972,8 +6060,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('crView','cr',sel,buy,toast);
   });
   upd();
 })();
@@ -6047,8 +6134,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('adView','ad',sel,buy,toast);
   });
   upd();
 })();
@@ -6122,8 +6208,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('cgView','cg',sel,buy,toast);
   });
   upd();
 })();
@@ -6200,8 +6285,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(av.length<5){toast('সঠিক USDT অ্যাড্রেস বা Binance UID দিন');addr.focus();return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('ubView','ub',sel,buy,toast);
   });
   upd();
 })();
@@ -6282,8 +6366,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
     var tv=tx.value.trim();
     if(tv.length<6){toast('সঠিক Transaction Hash দিন');tx.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('usView','us',sel,buy,toast);
   });
   upd();
 })();
@@ -6356,8 +6439,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     var wv=wa.value.trim().replace(/^\+/,'').replace(/\D/g,'');
     if(wv.length<11){toast('সঠিক WhatsApp নম্বর দিন');wa.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('mcView','mc',sel,buy,toast);
   });
   upd();
 })();
@@ -6439,8 +6521,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('wmView','wm',sel,buy,toast);
   });
   upd();
 })();
@@ -6522,8 +6603,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('wlView','wl',sel,buy,toast);
   });
   upd();
 })();
@@ -6605,8 +6685,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('luView','lu',sel,buy,toast);
   });
   upd();
 })();
@@ -6688,8 +6767,7 @@ setInterval(fetchFreshAccountConfig, 15000);
     var uid=inp.value.trim();
     if(!sel.name){toast('আগে একটি রিচার্জ প্যাকেজ সিলেক্ট করুন');return;}
     if(uid.length<6){toast('সঠিক প্লেয়ার আইডি দিন');inp.focus();return;}
-    // TODO: অর্ডার সাবমিট লজিক এখানে বসান
-    toast('অর্ডার সাবমিট হচ্ছে... ('+sel.name+', '+sel.price+' টাকা, '+sel.pay+')');
+    window.__submitOrder('inView','in',sel,buy,toast);
   });
   upd();
 })();
@@ -6713,46 +6791,119 @@ setInterval(fetchFreshAccountConfig, 15000);
     ok:'<svg class="i"><use href="#chk"/></svg>'
   };
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-  function dt(v){ // "24-09-2026 05:55:50 PM" অথবা আলাদা date/time
-    var t=esc(v||'').split(' ');
-    return {d:t[0]||'',t:t.slice(1).join(' ')};
+  function fmtDt(ts){
+    try{ return new Date(ts).toLocaleString('bn-BD',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; }
   }
-
-  // অর্ডারের ডাটা এভাবে পাঠান (ব্যাকএন্ড থেকে):
-  // window.renderOrders([{id:'2326868', status:'Completed', date:'24-09-2026 05:55:50 PM',
-  //   updated:'24-09-2026 05:57:26 PM', package:'MONTHLY', price:790, playerId:'3183118387'}]);
+  function statusInfo(st){
+    if(st==='COMPLETED') return {cls:'',label:'সম্পন্ন · Completed',note:'অর্ডারটি সম্পন্ন হয়েছে।'};
+    if(st==='PROCESSING') return {cls:'pending',label:'প্রসেসিং হচ্ছে · Processing',note:'টাকা পাওয়া গেছে — অর্ডারটি প্রসেসিং হচ্ছে, ডেলিভারি হলে সম্পন্ন দেখাবে।'};
+    if(st==='AWAITING_PAYMENT') return {cls:'pending',label:'পেমেন্ট বাকি · Awaiting Payment',note:'এই অর্ডারের পেমেন্ট এখনো হয়নি। পেমেন্ট না হলে অর্ডার প্রসেসিং হবে না।'};
+    if(st==='REJECTED') return {cls:'cancelled',label:'বাতিল · Cancelled',note:'এই অর্ডারটি বাতিল হয়েছে। Wallet Pay হলে টাকা ওয়ালেটে ফেরত দেওয়া হয়েছে।'};
+    return {cls:'pending',label:st||'প্রসেসিং হচ্ছে',note:''};
+  }
+  var myOrders=[];
+  // আসল অর্ডার: Player UID / নম্বর, প্যাকেজ, দাম, তারিখ আর প্রসেসিং স্ট্যাটাস কার্ডেই দেখা যায়
   window.renderOrders=function(orders){
-    orders=orders||[];
+    myOrders=orders||[];
     list.innerHTML='';
-    empty.style.display=orders.length?'none':'flex';
-    orders.forEach(function(o){
-      var st=String(o.status||'Completed'), cls=/pend|process/i.test(st)?'pending':(/cancel|fail|reject/i.test(st)?'cancelled':'');
-      var a=dt(o.date), b=dt(o.updated||o.date);
-      var price=Number(o.price||0).toFixed(2);
-      var c=document.createElement('article'); c.className='or-card';
+    empty.style.display=myOrders.length?'none':'flex';
+    myOrders.forEach(function(o,i){
+      var st=statusInfo(o.status);
+      var f0=(o.fields&&o.fields[0])||null;
+      var c=document.createElement('article'); c.className='or-card tap';
+      c.setAttribute('role','button'); c.setAttribute('tabindex','0'); c.setAttribute('data-i',String(i));
       c.innerHTML=
-        '<div class="or-hd"><span class="or-ico">'+ICO.box+'</span><div class="or-id">Order #'+esc(o.id)+'</div>'+
-        '<span class="or-st '+cls+'">'+(cls?'':ICO.ok)+esc(st)+'</span></div>'+
-        '<div class="or-dates">'+
-          '<div class="or-dt"><span class="di">'+ICO.cal+'</span><div><small>Order Date</small><b>'+a.d+'</b><span>'+a.t+'</span></div></div>'+
-          '<div class="or-dt"><span class="di">'+ICO.ref+'</span><div><small>Updated</small><b>'+b.d+'</b><span>'+b.t+'</span></div></div>'+
-        '</div>'+
-        '<div class="or-rows">'+
-          '<div class="or-row">'+ICO.pkg+'<span>Package</span><b>'+esc(o.package)+'</b></div>'+
-          '<div class="or-row">'+ICO.card+'<span>Total Price</span><b>৳'+price+'</b></div>'+
-          '<div class="or-row">'+ICO.user+'<span>Player ID</span><b>'+esc(o.playerId)+'</b></div>'+
-        '</div>';
+        '<div class="or-head2">'+(o.thumb?'<img class="or-thumb" src="'+esc(o.thumb)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'<span class="or-ico">'+ICO.box+'</span>')
+        +'<div class="or-tt"><b>'+esc(o.product||'Order')+'</b><small>'+esc(o.package||'')+'</small>'
+        +'<span class="or-st '+st.cls+'">'+(st.cls?'':ICO.ok)+esc(st.label)+'</span></div>'
+        +'<div class="or-pr2">৳'+esc(o.price)+'</div></div>'
+        +'<div class="or-panel">'
+        +'<div class="or-pl"><span>ORDER NUMBER</span><b>'+esc(o.id)+'</b><button type="button" class="or-copy" data-copy="'+esc(o.id)+'">কপি</button></div>'
+        +'<div class="or-pl"><span>PLACED</span><b>'+esc(fmtDt(o.created_at))+'</b></div>'
+        +(f0?'<div class="or-pl"><span>'+esc((f0.label||'PLAYER ID').toUpperCase())+'</span><b>'+esc(f0.value)+'</b><button type="button" class="or-copy" data-copy="'+esc(f0.value)+'">কপি</button></div>':'')
+        +'</div>'
+        +(o.hash?'<button type="button" class="or-again" data-hash="'+esc(o.hash)+'">আবার অর্ডার করুন</button>':'');
       list.appendChild(c);
     });
   };
-  window.renderOrders([]); // এখন ফাঁকা
+  function showOrderDetail(o){
+    if(!o) return;
+    var st=statusInfo(o.status);
+    var box=document.getElementById('amPayPopBox'); if(!box) return;
+    var rows='';
+    (o.fields||[]).forEach(function(f){
+      rows+='<div class="pp-row"><span>'+esc(f.label||f.id||'তথ্য')+'</span><b>'+esc(f.value||'—')+'</b></div>';
+    });
+    var paid=o.paid_at?Number(o.price||0):0;
+    var histLabels={placed:'অর্ডার করা হয়েছে',paid:'পেমেন্ট হয়েছে',completed:'সম্পন্ন হয়েছে',rejected:'বাতিল হয়েছে'};
+    var hist=(o.history&&o.history.length?o.history:[{status:'placed',at:o.created_at}]).map(function(h){
+      return '<div class="he"><i></i><span><b>'+esc(histLabels[h.status]||h.status)+'</b><small>'+esc(fmtDt(h.at))+'</small></span></div>';
+    }).join('');
+    box.innerHTML='<div style="text-align:center;padding-top:6px">'
+      +(o.thumb?'<img class="or-thumb" style="width:64px;height:64px;margin:0 auto 8px;display:block" src="'+esc(o.thumb)+'" alt="" onerror="this.style.display=\'none\'">':'')
+      +'<span class="pp-st '+(st.cls==='cancelled'?'err':st.cls==='pending'?'pend':'ok')+'">'+esc(st.label)+'</span>'
+      +'<div class="pp-amt">৳ '+esc(o.price)+'</div>'
+      +'<div class="pp-sub">'+esc(o.product||'')+' — '+esc(o.package||'')+'</div></div>'
+      +'<div class="pp-rows">'
+      +'<div class="pp-row"><span>ORDER NUMBER</span><b>'+esc(o.id)+'</b></div>'
+      +'<div class="pp-row"><span>PLACED</span><b>'+esc(fmtDt(o.created_at))+'</b></div>'
+      +rows
+      +'<div class="pp-row"><span>পেমেন্ট মাধ্যম</span><b>'+esc(o.pay_method||'—')+'</b></div>'
+      +(o.invoice_id?'<div class="pp-row"><span>Invoice</span><b>'+esc(o.invoice_id)+'</b></div>':'')
+      +'</div>'
+      +'<div class="pp-tot"><div><span>Total</span><b>৳'+esc(o.price)+'</b></div>'
+      +'<div><span>Items total</span><b>৳'+esc(o.price)+'</b></div>'
+      +'<div class="paid"><span>Paid</span><b>৳'+esc(paid)+'</b></div></div>'
+      +'<div class="pp-hist"><h4>History</h4>'+hist+'</div>'
+      +'<p class="pp-note">'+esc(st.note)+'</p>'
+      +(o.hash?'<button type="button" class="or-again" id="orAgainBtn">আবার অর্ডার করুন</button>':'')
+      +'<button type="button" class="pp-close" id="orPopClose">বন্ধ করুন</button>';
+    document.getElementById('amPayPop').classList.add('show'); document.body.style.overflow='hidden';
+    function close(){ document.getElementById('amPayPop').classList.remove('show'); document.body.style.overflow=''; }
+    var c=document.getElementById('orPopClose'); if(c) c.onclick=close;
+    var ag=document.getElementById('orAgainBtn');
+    if(ag) ag.onclick=function(){ close(); location.hash=o.hash; };
+  }
+  list.addEventListener('click',function(e){
+    var cp=e.target.closest?e.target.closest('.or-copy'):null;
+    if(cp){
+      e.stopPropagation();
+      var txt=cp.getAttribute('data-copy')||'';
+      function done(){ cp.textContent='কপি হয়েছে ✓'; setTimeout(function(){cp.textContent='কপি'},1800); }
+      if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done,function(){});
+      return;
+    }
+    var ag=e.target.closest?e.target.closest('.or-again'):null;
+    if(ag){ e.stopPropagation(); location.hash=ag.getAttribute('data-hash'); return; }
+    var r=e.target.closest?e.target.closest('.or-card.tap'):null;
+    if(!r) return;
+    showOrderDetail(myOrders[parseInt(r.getAttribute('data-i'),10)]);
+  });
+  window.__loadMyOrders=function(){
+    if(!window.__ffUser){ window.renderOrders([]); return; }
+    fetch('/api/my-orders',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+      window.renderOrders((j&&j.orders)||[]);
+    }).catch(function(){});
+  };
+  // Instant Pay থেকে ফেরার স্ট্যাটাস (?order_paid=1 ইত্যাদি)
+  (function(){
+    var q=new URLSearchParams(location.search);
+    var map={order_paid:'পেমেন্ট হয়ে গেছে — অর্ডার প্রসেসিং হচ্ছে',order_pending:'পেমেন্ট যাচাই হচ্ছে',order_cancelled:'পেমেন্ট বাতিল হয়েছে',order_error:'পেমেন্ট যাচাই করা যায়নি'};
+    var k=Object.keys(map).filter(function(x){return q.get(x)==='1'})[0];
+    if(k){
+      var t=document.getElementById('toast');
+      if(t){ t.textContent=map[k]; t.classList.add('show'); setTimeout(function(){t.classList.remove('show')},4000); }
+      if(window.refreshWalletBalance) window.refreshWalletBalance();
+    }
+  })();
+  window.renderOrders([]);
 
   function closePanel(){
     panel.classList.remove('show'); panel.setAttribute('aria-hidden','true'); document.body.style.overflow='';
   }
   function sync(){
     var on=location.hash==='#my-orders';
-    if(on){ closePanel(); }
+    if(on){ closePanel(); window.__loadMyOrders(); }
     if(navOrders) navOrders.classList.toggle('on',on);
     if(on){ if(navHome) navHome.classList.remove('on'); if(navAcc) navAcc.classList.remove('on'); }
     else if(navHome && !panel.classList.contains('show') && !/^#(ff-likes|uid-topup|weekly-monthly|weekly-lite|level-up-pass|indonesia-server|my-codes|my-transaction|contact-us|uid-checker|e-football|tiktok-coin|imo-diamonds|malwisa-shell|unipin|indonesia-shell|singapore-shell|call-of-duty|fc-mobile|delta-force|canva-pro|capcut-premium|verified-badge|windows|amazon-prime|youtube-premium|crunchyroll|adobe-creative-cloud|chatgpt-plus|usdt-buy|usdt-sell|mastercard|pubg-mobile)$/.test(location.hash)) navHome.classList.add('on');

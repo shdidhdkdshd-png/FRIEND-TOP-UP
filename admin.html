@@ -393,6 +393,7 @@ async function enter(){
 var SECTIONS=[
   {id:'site',title:'Site Editor',icon:'edit',render:renderSite},
   {id:'users',title:'Users',icon:'user',render:renderUsers},
+  {id:'orders',title:'Orders',icon:'okc',render:renderOrders},
   {id:'payments',title:'Payments',icon:'wal',render:renderPayments},
   {id:'paymethods',title:'Payment Methods',icon:'pen',render:renderPayMethods}
 ];
@@ -515,6 +516,83 @@ function openPayDetail(p,root){
       try{await api('/api/admin/payments/reject',{invoice_id:p.invoice_id});toast('পেমেন্ট বাতিল হয়েছে','ok');closeSheet();renderPayments(root)}
       catch(e){toast(e.message,'bad');rj.disabled=false}
     };
+  });
+}
+
+function orderStatusInfo(st){
+  if(st==='COMPLETED')return ['সম্পন্ন · Completed','background:#dcfce7;color:#15803d'];
+  if(st==='PROCESSING')return ['প্রসেসিং · Processing','background:#fef3c7;color:#b45309'];
+  if(st==='AWAITING_PAYMENT')return ['পেমেন্ট বাকি · Awaiting','background:#e0e7ff;color:#3730a3'];
+  if(st==='REJECTED')return ['বাতিল · Cancelled','background:#fee2e2;color:#b91c1c'];
+  return [st||'—','background:#fee2e2;color:#b91c1c'];
+}
+async function setOrderStatus(root,o,target,btn){
+  if(target==='REJECTED'&&!window.confirm('এই অর্ডারটি বাতিল করবেন?'))return;
+  if(btn)btn.disabled=true;
+  try{
+    var r=await api('/api/admin/orders/status',{id:o.id,status:target});
+    toast((target==='COMPLETED'?'অর্ডার সম্পন্ন হয়েছে':'অর্ডার বাতিল হয়েছে')+(r.note?' — '+r.note:''),'ok');
+    closeSheet();renderOrders(root);
+  }catch(e){toast(e.message,'bad');if(btn)btn.disabled=false}
+}
+async function renderOrders(root){
+  var box=document.createElement('div');root.appendChild(box);
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('okc')+'</span><div class="sc-t">Orders<small>কাস্টমার অর্ডারের রেকর্ড</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
+  var list=box.querySelector('.u-list');
+  try{
+    var d=await api('/api/admin/orders');
+    var os=d.orders||[];
+    if(!os.length){list.innerHTML='<p class="u-empty">এখনো কোনো অর্ডার হয়নি।</p>';return}
+    var proc=os.filter(function(o){return o.status==='PROCESSING'}).length;
+    list.innerHTML='<div class="u-total">মোট অর্ডার: <b>'+os.length+'</b> · প্রসেসিং: <b>'+proc+'</b></div><p class="u-note" style="margin:0 0 10px">কোনো অর্ডারে টিপ দিলে বিস্তারিত দেখাবে।</p>'+os.map(function(o){
+      var st=orderStatusInfo(o.status);
+      var f0=(o.fields&&o.fields[0])||null;
+      var sub=[esc(o.package||''),f0?(esc(f0.label||'UID / নম্বর')+': '+esc(f0.value||'')):'',esc(o.pay_method||''),fmtTs(o.created_at)].filter(Boolean).join(' · ');
+      var act=(o.status==='PROCESSING')?'<div class="u-act"><button type="button" class="btn sm" data-ocmp="'+esc(o.id)+'">Complete</button><button type="button" class="btn sm danger" data-orjct="'+esc(o.id)+'">Reject</button></div>':'';
+      return '<div class="u-row ord" data-oid="'+esc(o.id)+'">'+(o.thumb?'<span class="u-av"><img src="'+esc(o.thumb)+'" alt=""></span>':'<span class="u-av">'+icon('okc')+'</span>')+'<span class="u-inf"><b>৳ '+esc(o.price)+' — '+esc(o.product||'')+'</b><small>'+esc(o.name||o.username||'—')+(o.email?' · '+esc(o.email):'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+st[1]+'">'+st[0]+'</span></div>'+act;
+    }).join('');
+    list.querySelectorAll('.u-row.ord').forEach(function(r){
+      r.onclick=function(){
+        var o=os.filter(function(x){return x.id===r.getAttribute('data-oid')})[0];
+        if(o)openOrderDetail(o,root);
+      };
+    });
+    list.querySelectorAll('[data-ocmp]').forEach(function(b){
+      b.onclick=function(){var o=os.filter(function(x){return x.id===b.getAttribute('data-ocmp')})[0];if(o)setOrderStatus(root,o,'COMPLETED',b)};
+    });
+    list.querySelectorAll('[data-orjct]').forEach(function(b){
+      b.onclick=function(){var o=os.filter(function(x){return x.id===b.getAttribute('data-orjct')})[0];if(o)setOrderStatus(root,o,'REJECTED',b)};
+    });
+  }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
+}
+
+// কোনো অর্ডারে টিপ দিলে বিস্তারিত শিট — UID/নম্বর, সব ফিল্ড, Complete/Reject সহ
+function openOrderDetail(o,root){
+  var st=orderStatusInfo(o.status);
+  function row(k,v){return '<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--bd);font-size:14px"><span style="color:var(--mu);flex-shrink:0">'+k+'</span><b style="word-break:break-all;text-align:right">'+v+'</b></div>'}
+  openSheet('অর্ডারের বিস্তারিত',function(b){
+    var h='<div style="text-align:center;padding:6px 0 4px"><span class="rn" style="'+st[1]+'">'+st[0]+'</span>'
+      +'<div style="font-size:32px;font-weight:900;margin-top:10px">৳ '+esc(o.price)+'</div>'
+      +'<div style="font-size:14px;color:var(--mu);margin-top:2px">'+esc(o.product||'')+' — '+esc(o.package||'')+'</div></div><div style="margin-top:12px">'
+      +row('ইউজার',esc(o.name||o.username||'—')+(o.email?'<br><span style="font-weight:400;color:var(--mu)">'+esc(o.email)+'</span>':''))
+      +(o.fields||[]).map(function(f){return row(esc(f.label||f.id||'তথ্য'),esc(f.value||'—'))}).join('')
+      +row('পেমেন্ট মাধ্যম',esc(o.pay_method||'—')+(o.refunded?' (ফেরত দেওয়া হয়েছে)':''))
+      +row('তারিখ',esc(fmtTs(o.created_at)))
+      +(o.updated_at&&o.updated_at!==o.created_at?row('আপডেট',esc(fmtTs(o.updated_at))):'')
+      +(o.invoice_id?row('Invoice',esc(o.invoice_id)):'')
+      +row('Order ID',esc(o.id))
+      +((o.history&&o.history.length)?row('History',o.history.map(function(h){return esc(h.status)+' · '+esc(fmtTs(h.at))}).join('<br>')):'')
+      +'</div>';
+    if(o.status==='PROCESSING'){
+      h+='<div style="display:flex;gap:10px;margin-top:16px"><button type="button" class="btn sm" id="odCmp" style="flex:1">Complete</button><button type="button" class="btn sm danger" id="odRjct" style="flex:1">Reject</button></div>';
+    }else if(o.status==='AWAITING_PAYMENT'){
+      h+='<p class="u-note" style="margin-top:14px">পেমেন্ট এখনো হয়নি — টাকা এলে অর্ডার নিজে থেকেই প্রসেসিং হবে।</p>'
+        +'<div style="display:flex;gap:10px;margin-top:10px"><button type="button" class="btn sm danger" id="odRjct" style="flex:1">Reject</button></div>';
+    }
+    b.innerHTML=h;
+    var cp=$('#odCmp',b),rj=$('#odRjct',b);
+    if(cp)cp.onclick=function(){setOrderStatus(root,o,'COMPLETED',cp)};
+    if(rj)rj.onclick=function(){setOrderStatus(root,o,'REJECTED',rj)};
   });
 }
 
