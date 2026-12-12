@@ -18,7 +18,7 @@
           "value": "4973622939"
         }
       ],
-      "status": "PROCESSING",
+      "status": "COMPLETED",
       "invoice_id": "",
       "transaction_id": "",
       "refunded": false,
@@ -26,12 +26,16 @@
         {
           "status": "placed",
           "at": 1797111359864
+        },
+        {
+          "status": "completed",
+          "at": 1797111380172
         }
       ],
       "created_at": 1797111359864,
-      "updated_at": 1797111359864,
+      "updated_at": 1797111380172,
       "paid_at": 1797111359864,
-      "completed_at": 0
+      "completed_at": 1797111380172
     },
     {
       "id": "ORD-640261",
