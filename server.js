@@ -47,6 +47,22 @@ const MIME_TYPES = {
 
 const BLOCKED_NAMES = new Set(['server.js', 'package.json', 'package-lock.json', 'admin.html']);
 
+// ===== Speed: compression helpers (Node built-ins only) =====
+function pickEncoding(req) {
+  const ae = (req && req.headers && req.headers['accept-encoding']) || '';
+  if (/\bbr\b/.test(ae)) return 'br';
+  if (/\bgzip\b/.test(ae)) return 'gzip';
+  return null;
+}
+function compressBuf(buf, enc, quality) {
+  try {
+    if (enc === 'br') return zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality || 5 } });
+    if (enc === 'gzip') return zlib.gzipSync(buf, { level: 6 });
+  } catch (e) { return null; }
+  return null;
+}
+const TEXT_EXTS = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.xml']);
+
 const DEFAULT_PACKAGES = [
   { label: '200 FF LIKE- প্রতিদিন ১ আইডিতে ১বার', name: '200 FF LIKE', price: 30 },
   { label: '3000 FF LIKE- 15 দিন এ পাবেন', name: '3000 FF LIKE', price: 450 },
@@ -1012,7 +1028,7 @@ function getHomePage(cb) {
       html = applySiteConfig(html);
       const raw = Buffer.from(html, 'utf8');
       zlib.gzip(raw, function (e3, gz) {
-        renderCache = { mtime: st.mtimeMs, cfgVersion: cfgVersion, raw: raw, gz: e3 ? null : gz };
+        renderCache = { mtime: st.mtimeMs, cfgVersion: cfgVersion, raw: raw, gz: e3 ? null : gz, br: compressBuf(raw, 'br', 9) };
         cb(renderCache);
       });
     });
@@ -1028,13 +1044,16 @@ function sendHome(req, res) {
     }
     let raw = page.raw;
     let gz = page.gz;
+    let br = page.br;
     if (user) {
       const u = findUserBySub(user.sub);
       const withBal = Object.assign({}, user, { balance: userBalance(u) });
       const s = raw.toString('utf8').split('window.__ffUser=null;').join('window.__ffUser=' + JSON.stringify(withBal).replace(/</g, '\\u003c') + ';');
       raw = Buffer.from(s, 'utf8');
-      gz = null;
-      try { gz = zlib.gzipSync(raw); } catch (e) { gz = null; }
+      gz = null; br = null;
+      const enc0 = pickEncoding(req);
+      if (enc0 === 'br') br = compressBuf(raw, 'br', 5);
+      else if (enc0 === 'gzip') gz = compressBuf(raw, 'gzip');
     }
     const headers = {
       'Content-Type': MIME_TYPES['.html'],
@@ -1042,10 +1061,14 @@ function sendHome(req, res) {
       'Access-Control-Allow-Origin': '*',
       'Vary': 'Accept-Encoding'
     };
-    const wantsGzip = gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
-    if (wantsGzip) headers['Content-Encoding'] = 'gzip';
+    const enc = pickEncoding(req);
+    let body = raw;
+    if (enc === 'br' && br) { headers['Content-Encoding'] = 'br'; body = br; }
+    else if (enc === 'gzip' && gz) { headers['Content-Encoding'] = 'gzip'; body = gz; }
+    else if (enc === 'br' && gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { headers['Content-Encoding'] = 'gzip'; body = gz; }
+    headers['Content-Length'] = body.length;
     res.writeHead(200, headers);
-    res.end(wantsGzip ? gz : raw);
+    res.end(body);
   });
 }
 
@@ -1158,8 +1181,16 @@ setInterval(function () {
 }, 5 * 60 * 1000).unref();
 
 function sendJson(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
+  let body = Buffer.from(JSON.stringify(obj), 'utf8');
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' };
+  if (body.length > 1024) {
+    const enc = pickEncoding(res.req);
+    const c = enc && compressBuf(body, enc, 5);
+    if (c && c.length < body.length) { headers['Content-Encoding'] = enc; body = c; }
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(code, headers);
+  res.end(body);
 }
 
 function readBody(req, limit) {
@@ -1860,14 +1891,21 @@ function handle(req, res) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('admin.html পাওয়া যায়নি');
       }
-      res.writeHead(200, {
+      const aHeaders = {
         'Content-Type': MIME_TYPES['.html'],
         'Cache-Control': 'no-store',
+        'Vary': 'Accept-Encoding',
         'X-Robots-Tag': 'noindex, nofollow',
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'no-referrer'
-      });
-      res.end(data);
+      };
+      let aBody = data;
+      const aEnc = pickEncoding(req);
+      const aComp = aEnc && compressBuf(data, aEnc, 5);
+      if (aComp && aComp.length < data.length) { aHeaders['Content-Encoding'] = aEnc; aBody = aComp; }
+      aHeaders['Content-Length'] = aBody.length;
+      res.writeHead(200, aHeaders);
+      res.end(aBody);
     });
   }
 
@@ -1877,7 +1915,7 @@ function handle(req, res) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('404 Not Found');
     }
-    return serveFile(path.join(UPLOAD_DIR, name), res, 'public, max-age=31536000, immutable');
+    return serveFile(req, path.join(UPLOAD_DIR, name), res, 'public, max-age=31536000, immutable');
   }
 
   if (pathname === '/' || pathname === '' || pathname === '/index.html' || pathname === '/FFX.html') {
@@ -1901,28 +1939,71 @@ function handle(req, res) {
 
       return sendHome(req, res);
     }
-    serveFile(filePath, res, 'public, max-age=3600');
+    serveFile(req, filePath, res, null);
   });
 }
 
-function serveFile(filePath, res, cache) {
+const staticCompCache = new Map();
+function serveFile(req, filePath, res, cache) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-
-  const stream = fs.createReadStream(filePath);
-  stream.on('open', () => {
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', cache || 'public, max-age=3600');
-    stream.pipe(res);
-  });
-  stream.on('error', () => {
-    if (!res.headersSent) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('404 Not Found');
-    } else {
-      res.end();
+  fs.stat(filePath, function (err, st) {
+    if (err || !st.isFile()) {
+      if (!res.headersSent) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 Not Found'); }
+      return;
     }
+    const etag = 'W/"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
+    const cacheControl = cache || (TEXT_EXTS.has(ext) ? 'public, max-age=3600' : 'public, max-age=604800');
+    const headers = {
+      'Content-Type': contentType,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': cacheControl,
+      'ETag': etag,
+      'Last-Modified': st.mtime.toUTCString(),
+      'Vary': 'Accept-Encoding'
+    };
+    const inm = req && req.headers && req.headers['if-none-match'];
+    const ims = req && req.headers && req.headers['if-modified-since'];
+    if ((inm && inm.split(',').map(function (x) { return x.trim(); }).indexOf(etag) !== -1) ||
+        (!inm && ims && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000)) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    // Text files: compress (cached in memory per file version)
+    if (TEXT_EXTS.has(ext) && st.size > 1024) {
+      const enc = pickEncoding(req);
+      if (enc) {
+        const key = filePath + '|' + st.mtimeMs + '|' + enc;
+        const hit = staticCompCache.get(key);
+        if (hit) {
+          headers['Content-Encoding'] = enc;
+          headers['Content-Length'] = hit.length;
+          res.writeHead(200, headers);
+          return res.end(hit);
+        }
+        return fs.readFile(filePath, function (e2, data) {
+          if (e2) { if (!res.headersSent) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 Not Found'); } return; }
+          const comp = compressBuf(data, enc, 6);
+          if (comp && comp.length < data.length) {
+            if (staticCompCache.size > 50) staticCompCache.clear();
+            staticCompCache.set(key, comp);
+            headers['Content-Encoding'] = enc;
+            headers['Content-Length'] = comp.length;
+            res.writeHead(200, headers);
+            return res.end(comp);
+          }
+          headers['Content-Length'] = data.length;
+          res.writeHead(200, headers);
+          res.end(data);
+        });
+      }
+    }
+    headers['Content-Length'] = st.size;
+    res.writeHead(200, headers);
+    if (req && req.method === 'HEAD') return res.end();
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', function () { try { res.end(); } catch (e) {} });
+    stream.pipe(res);
   });
 }
 

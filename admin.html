@@ -439,7 +439,7 @@ async function renderUsers(root){
     var us=d.users||[];
     if(!us.length){list.innerHTML='<p class="u-empty">এখনো কেউ Google দিয়ে লগইন করেনি।</p>';return}
     list.innerHTML='<div class="u-total">মোট ইউজার: <b>'+us.length+'</b></div>'+us.map(function(u){
-      var av=u.picture?'<img src="'+esc(u.picture)+'" alt="">':icon('user');
+      var av=u.picture?'<img src="'+esc(u.picture)+'" alt="" loading="lazy" decoding="async">':icon('user');
       return '<div class="u-row"><span class="u-av">'+av+'</span><span class="u-inf"><b>'+esc(u.name||'—')+'</b><small>'+esc(u.email||'')+'</small><small>প্রথম লগইন: '+fmtTs(u.firstSeen)+' · শেষ লগইন: '+fmtTs(u.lastSeen)+'</small></span><span class="rn">'+(u.logins||1)+' বার</span></div>';
     }).join('')+'<p class="u-note">Add Money পেমেন্ট দেখতে Payments সেকশন দেখুন।</p>';
   }catch(e){list.innerHTML='<p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p>'}
@@ -549,7 +549,7 @@ async function renderOrders(root){
       var f0=(o.fields&&o.fields[0])||null;
       var sub=[esc(o.package||''),f0?(esc(f0.label||'UID / নম্বর')+': '+esc(f0.value||'')):'',esc(o.pay_method||''),fmtTs(o.created_at)].filter(Boolean).join(' · ');
       var act=(o.status==='PROCESSING')?'<div class="u-act"><button type="button" class="btn sm" data-ocmp="'+esc(o.id)+'">Complete</button><button type="button" class="btn sm danger" data-orjct="'+esc(o.id)+'">Reject</button></div>':'';
-      return '<div class="u-row ord" data-oid="'+esc(o.id)+'">'+(o.thumb?'<span class="u-av"><img src="'+esc(o.thumb)+'" alt=""></span>':'<span class="u-av">'+icon('okc')+'</span>')+'<span class="u-inf"><b>৳ '+esc(o.price)+' — '+esc(o.product||'')+'</b><small>'+esc(o.name||o.username||'—')+(o.email?' · '+esc(o.email):'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+st[1]+'">'+st[0]+'</span></div>'+act;
+      return '<div class="u-row ord" data-oid="'+esc(o.id)+'">'+(o.thumb?'<span class="u-av"><img src="'+esc(o.thumb)+'" alt="" loading="lazy" decoding="async"></span>':'<span class="u-av">'+icon('okc')+'</span>')+'<span class="u-inf"><b>৳ '+esc(o.price)+' — '+esc(o.product||'')+'</b><small>'+esc(o.name||o.username||'—')+(o.email?' · '+esc(o.email):'')+'</small><small>'+sub+'</small></span><span class="rn" style="'+st[1]+'">'+st[0]+'</span></div>'+act;
     }).join('');
     list.querySelectorAll('.u-row.ord').forEach(function(r){
       r.onclick=function(){
@@ -607,7 +607,7 @@ function brandLogo(m){
   return {mark:String((m&&m.name)||'?').trim().slice(0,2).toUpperCase()||'?',bg:BRAND_FALLBACK[h%BRAND_FALLBACK.length]};
 }
 function logoBadge(m){
-  if(m&&m.logo) return '<span class="pm-av"><img src="'+esc(m.logo)+'" alt="'+esc(m.label||m.name)+'"></span>';
+  if(m&&m.logo) return '<span class="pm-av"><img src="'+esc(m.logo)+'" alt="'+esc(m.label||m.name)+'" loading="lazy" decoding="async"></span>';
   var lg=brandLogo(m);
   return '<span class="u-av" style="background:'+lg.bg+';'+(lg.fg?'color:'+lg.fg+';':'')+'border-radius:12px;font-weight:900;font-size:16px">'+esc(lg.mark)+'</span>';
 }
@@ -748,7 +748,7 @@ function imageCard(o){
    '<h2><span class="sc-ic">'+icon('img')+'</span><span class="sc-t">'+esc(o.title)+'</span></h2>'+
    '<p class="d">'+o.desc+'</p>'+
    '<div class="imgrow">'+
-     '<div class="prev '+(o.round?'logo':'')+'"><img alt=""><span class="tag"></span></div>'+
+     '<div class="prev '+(o.round?'logo':'')+'"><img alt="" loading="lazy" decoding="async"><span class="tag"></span></div>'+
      '<div class="imgctl">'+
        '<label class="drop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden>'+
          'Choose an image or drop it here<small>'+esc(o.hint)+'</small></label>'+
@@ -819,16 +819,16 @@ function drawSite(){
   if(!siteRoot||!document.body.contains(siteRoot))return;
   var c=state.cfg,I=c.images,logo=I.logo.src||I.logo.def,bn=c.banners,q=c.quick,P=c.products;
   if(prevIdx>=bn.length)prevIdx=0;
-  function pc(p){var im=I[p.img];return '<div class="ed"><div class="s-card" data-prod="'+p.key+'"><div class="im"><img src="'+esc(im.src||im.def)+'" alt=""></div><div class="cl">'+esc(p.name)+'</div></div>'+pen('Edit '+p.name,'p:'+p.key,true)+'</div>'}
+  function pc(p){var im=I[p.img];return '<div class="ed"><div class="s-card" data-prod="'+p.key+'"><div class="im"><img src="'+esc(im.src||im.def)+'" alt="" loading="lazy" decoding="async"></div><div class="cl">'+esc(p.name)+'</div></div>'+pen('Edit '+p.name,'p:'+p.key,true)+'</div>'}
   function sec(id){return '<div class="ed s-sec"><i></i><h3>'+esc(tv(id))+'</h3>'+pen('Edit title','t:'+id)+'</div>'}
   var top=P.filter(function(p){return p.key!=='uc'}),uc=P.filter(function(p){return p.key==='uc'});
   var h='';
   h+='<div class="s-hdr"><div class="s-wrap s-hd">'+
-     '<div class="ed s-logo"><img src="'+esc(logo)+'" alt="">'+pen('Edit logo','logo')+'</div>'+
+     '<div class="ed s-logo"><img src="'+esc(logo)+'" alt="" loading="lazy" decoding="async">'+pen('Edit logo','logo')+'</div>'+
      '<div class="s-hr"><span class="s-wl">0৳</span><span class="s-av"></span></div>'+
      '</div></div>';
   h+='<div class="s-wrap">'+
-     '<div class="ed hero-ed"><section class="s-hero"><img id="sHeroImg" src="'+esc(bn[prevIdx].src)+'" alt="">'+
+     '<div class="ed hero-ed"><section class="s-hero"><img id="sHeroImg" src="'+esc(bn[prevIdx].src)+'" alt="" loading="lazy" decoding="async">'+
        '<div class="s-dots">'+bn.map(function(b,i){return '<i data-i="'+i+'" class="'+(i===prevIdx?'on':'')+'"></i>'}).join('')+'</div></section>'+
        pen('Edit banner','banners',true)+'</div>'+
      '<div class="s-quick">'+q.map(function(x,i){
@@ -837,7 +837,7 @@ function drawSite(){
      sec('sec1')+'<div class="s-grid">'+top.map(pc).join('')+'</div>'+
      sec('sec2')+'<div class="s-grid">'+uc.map(pc).join('')+'</div>'+
      '<div class="s-sec"><i></i><h3>POPUP</h3></div>'+
-     '<div class="ed"><div class="s-pop"><img src="'+esc(I.pop.src||I.pop.def)+'" alt=""><p>'+esc(tv('pop')).replace(/\n/g,'<br>')+'</p><span class="pcl">CLOSE</span></div>'+pen('Edit popup','pop',true)+'</div>'+
+     '<div class="ed"><div class="s-pop"><img src="'+esc(I.pop.src||I.pop.def)+'" alt="" loading="lazy" decoding="async"><p>'+esc(tv('pop')).replace(/\n/g,'<br>')+'</p><span class="pcl">CLOSE</span></div>'+pen('Edit popup','pop',true)+'</div>'+
      '<div class="s-ft">'+
        '<div class="s-chips"><span>দ্রুত</span><span>নিরাপদ</span><span>নির্ভরযোগ্য</span></div>'+
        '<div class="ed s-nt"><b>বিশেষ সতর্কতা:</b><p>'+esc(tv('warn'))+'</p>'+pen('Edit warning','t:warn')+'</div>'+
@@ -904,7 +904,7 @@ function drawBannerList(b){
   var list=$('#bnList',s1b);
   bn.forEach(function(x,i){
     var r=document.createElement('div');r.className='bn-row';
-    r.innerHTML='<img src="'+esc(x.src)+'" alt="">'+
+    r.innerHTML='<img src="'+esc(x.src)+'" alt="" loading="lazy" decoding="async">'+
       '<div class="m">Banner '+(i+1)+'<small>'+(x.isDefault?'Default image':'Uploaded')+'</small></div>'+
       '<div class="bn-act">'+
         '<label class="ib" title="Change image">'+icon('img','width:16px;height:16px')+'<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a="rep"></label>'+
