@@ -1014,6 +1014,112 @@ function applySiteConfig(html) {
   return html;
 }
 
+// ===== SEO / Google indexing (friendtopup.cv) =====
+// Fixed search title/meta, applied on every homepage render regardless of
+// the admin siteName. The visible site name/logo in the page body (set by
+// applyTexts from admin config) is intentionally left unchanged.
+const SEO_TITLE = 'Friend Top-Up – Free Fire Diamond Top Up BD | friendtopup.cv';
+const SEO_DESC = 'Free Fire diamond top up Bangladesh — UID topup, weekly/monthly, PUBG UC, TikTok coin, IMO diamonds at Friend Top-Up. বিকাশ/নগদ পেমেন্ট, দ্রুত ডেলিভারি।';
+function seoLogoUrl() {
+  return (config.logo && SAFE_FILE.test(config.logo))
+    ? SITE_URL + '/uploads/' + config.logo
+    : SITE_URL + '/Main%20logo.jpg';
+}
+function applySeo(html) {
+  const logo = seoLogoUrl();
+  // Strip any existing title/SEO tags so the served head has exactly one set.
+  html = html
+    .replace(/<title>[\s\S]*?<\/title>/i, '')
+    .replace(/<meta\s+[^>]*(?:name|property)\s*=\s*"(?:description|robots|og:[^"]*|twitter:[^"]*)"[^>]*>/gi, '')
+    .replace(/<link\s+[^>]*rel\s*=\s*"canonical"[^>]*>/gi, '')
+    .replace(/<script\s+[^>]*type\s*=\s*"application\/ld\+json"[^>]*>[\s\S]*?<\/script>/gi, '');
+  const ld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        name: 'Friend Top-Up',
+        alternateName: 'friendtopup',
+        url: SITE_URL + '/'
+      },
+      {
+        '@type': 'Organization',
+        name: 'Friend Top-Up',
+        alternateName: 'friendtopup',
+        url: SITE_URL + '/',
+        logo: logo
+      }
+    ]
+  };
+  const block = [
+    '<title>' + esc(SEO_TITLE) + '</title>',
+    '<meta name="description" content="' + esc(SEO_DESC) + '">',
+    '<meta name="robots" content="index, follow">',
+    '<link rel="canonical" href="' + SITE_URL + '/">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:site_name" content="Friend Top-Up">',
+    '<meta property="og:title" content="' + esc(SEO_TITLE) + '">',
+    '<meta property="og:description" content="' + esc(SEO_DESC) + '">',
+    '<meta property="og:url" content="' + SITE_URL + '/">',
+    '<meta property="og:image" content="' + esc(logo) + '">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="' + esc(SEO_TITLE) + '">',
+    '<meta name="twitter:description" content="' + esc(SEO_DESC) + '">',
+    '<meta name="twitter:image" content="' + esc(logo) + '">',
+    '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>'
+  ].join('\n');
+  if (/<meta charset="UTF-8">/i.test(html)) {
+    html = html.replace(/<meta charset="UTF-8">/i, function (m) { return m + '\n' + block; });
+  } else {
+    html = html.replace(/<head>/i, function (m) { return m + '\n' + block; });
+  }
+  // Client JS otherwise overwrites the tab/search title with the admin
+  // siteName after load; keep the SEO title (visible branding untouched).
+  html = html.split('document.title = siteName;').join('document.title = ' + jsStr(SEO_TITLE) + ';');
+  return html;
+}
+
+function sendSeoText(req, res, contentType, bodyText) {
+  const raw = Buffer.from(bodyText, 'utf8');
+  const headers = {
+    'Content-Type': contentType,
+    'Cache-Control': 'public, max-age=3600',
+    'Vary': 'Accept-Encoding'
+  };
+  let body = raw;
+  const enc = pickEncoding(req);
+  if (enc) {
+    const comp = compressBuf(raw, enc, 6);
+    if (comp && comp.length < raw.length) { headers['Content-Encoding'] = enc; body = comp; }
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(200, headers);
+  if (req && req.method === 'HEAD') return res.end();
+  res.end(body);
+}
+function sendRobots(req, res) {
+  sendSeoText(req, res, 'text/plain; charset=utf-8',
+    'User-agent: *\n' +
+    'Allow: /\n' +
+    'Disallow: /admin\n' +
+    'Disallow: /api/\n' +
+    '\n' +
+    'Sitemap: ' + SITE_URL + '/sitemap.xml\n');
+}
+function sendSitemap(req, res) {
+  const lastmod = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  sendSeoText(req, res, 'application/xml; charset=utf-8',
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    '  <url>\n' +
+    '    <loc>' + SITE_URL + '/</loc>\n' +
+    '    <lastmod>' + lastmod + '</lastmod>\n' +
+    '    <changefreq>daily</changefreq>\n' +
+    '    <priority>1.0</priority>\n' +
+    '  </url>\n' +
+    '</urlset>\n');
+}
+
 function getHomePage(cb) {
   const file = path.join(ROOT_DIR, 'FFX.html');
   fs.stat(file, function (err, st) {
@@ -1025,7 +1131,7 @@ function getHomePage(cb) {
         const f = imgGet(config, k);
         if (f) html = html.split(IMAGES[k].file).join('/uploads/' + f);
       });
-      html = applySiteConfig(html);
+      html = applySeo(applySiteConfig(html));
       const raw = Buffer.from(html, 'utf8');
       zlib.gzip(raw, function (e3, gz) {
         renderCache = { mtime: st.mtimeMs, cfgVersion: cfgVersion, raw: raw, gz: e3 ? null : gz, br: compressBuf(raw, 'br', 9) };
@@ -1850,6 +1956,14 @@ function handle(req, res) {
 
   if (pathname.startsWith('/api/')) {
     return handleApi(req, res, pathname);
+  }
+
+  if (pathname === '/robots.txt') {
+    return sendRobots(req, res);
+  }
+
+  if (pathname === '/sitemap.xml') {
+    return sendSitemap(req, res);
   }
 
   if (pathname === '/auth/google') {
