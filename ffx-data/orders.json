@@ -18,7 +18,7 @@
           "value": "464346644646"
         }
       ],
-      "status": "PROCESSING",
+      "status": "COMPLETED",
       "invoice_id": "",
       "transaction_id": "",
       "refunded": false,
@@ -26,12 +26,16 @@
         {
           "status": "placed",
           "at": 1797111430282
+        },
+        {
+          "status": "completed",
+          "at": 1797111445537
         }
       ],
       "created_at": 1797111430282,
-      "updated_at": 1797111430282,
+      "updated_at": 1797111445537,
       "paid_at": 1797111430282,
-      "completed_at": 0
+      "completed_at": 1797111445537
     },
     {
       "id": "ORD-299438",
