@@ -18,7 +18,7 @@
           "value": "01737167820"
         }
       ],
-      "status": "PROCESSING",
+      "status": "COMPLETED",
       "invoice_id": "",
       "transaction_id": "",
       "refunded": false,
@@ -26,12 +26,16 @@
         {
           "status": "placed",
           "at": 1797152715668
+        },
+        {
+          "status": "completed",
+          "at": 1797152776839
         }
       ],
       "created_at": 1797152715668,
-      "updated_at": 1797152715668,
+      "updated_at": 1797152776839,
       "paid_at": 1797152715668,
-      "completed_at": 0
+      "completed_at": 1797152776839
     },
     {
       "id": "ORD-922155",
