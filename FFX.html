@@ -3,10 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#1d4ed8">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Friend Top-Up">
 <link rel="icon" type="image/jpeg" href="Main logo.jpg">
 <link rel="shortcut icon" href="Main logo.jpg">
-<link rel="apple-touch-icon" href="Main logo.jpg">
+<link rel="apple-touch-icon" href="/icon-512.jpg">
 <meta property="og:image" content="Main logo.jpg">
 <title>Nickname</title>
 <script>
@@ -7714,5 +7718,6 @@ window.__submitOrder=function(viewId,productKey,sel,buy,toastFn){
   window.addEventListener('hashchange',sync); sync();
 })();
 </script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}</script>
 </body>
 </html>

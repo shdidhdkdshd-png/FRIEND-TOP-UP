@@ -1958,6 +1958,41 @@ function handle(req, res) {
     return handleApi(req, res, pathname);
   }
 
+
+  if (pathname === '/manifest.webmanifest') {
+    res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+    return res.end(JSON.stringify({
+      name: 'Friend Top-Up',
+      short_name: 'Friend Top-Up',
+      description: 'Free Fire diamond top up Bangladesh - friendtopup.cv',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: '#f5f8ff',
+      theme_color: '#1d4ed8',
+      icons: [
+        { src: '/icon-512.jpg', sizes: '512x512', type: 'image/jpeg', purpose: 'any' },
+        { src: '/icon-512.jpg', sizes: '512x512', type: 'image/jpeg', purpose: 'maskable' }
+      ]
+    }));
+  }
+
+  if (pathname === '/sw.js') {
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end([
+      "const C='ftu-v1';",
+      "self.addEventListener('install',e=>{self.skipWaiting()});",
+      "self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});",
+      "self.addEventListener('fetch',e=>{",
+      "  const u=new URL(e.request.url);",
+      "  if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/')||u.pathname.startsWith('/auth/')||u.pathname.startsWith('/admin'))return;",
+      "  if(/\\.(jpg|jpeg|png|webp|svg)$/i.test(u.pathname)){e.respondWith(caches.open(C).then(c=>c.match(e.request).then(hit=>hit||fetch(e.request).then(r=>{if(r.ok)c.put(e.request,r.clone());return r})))));return;}",
+      "  e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));",
+      "});"
+    ].join('\n'));
+  }
+
   if (pathname === '/robots.txt') {
     return sendRobots(req, res);
   }
