@@ -1026,6 +1026,16 @@ html,body,.pk,.po,.btn,.pay,.q,.card,.nav a,.pv-back{touch-action:manipulation}
 .lg-help p{margin-top:3px;font-size:14px;color:var(--mu)}
 .lg-help .vb{width:19px;height:19px}
 @media(max-width:360px){.lg-hero h1{font-size:33px}.lg-emb{transform:scale(.82);right:6px}.lg-hero p{max-width:54%}}
+
+/* mobile glitch fix 2026-12-13: stop horizontal pan/duplication on low-end phones */
+html,body{overflow-x:clip;max-width:100%}
+body{position:relative;width:100%}
+img{max-width:100%}
+.pop{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(10,22,55,.72)}
+.pbox{max-width:calc(100vw - 40px)}
+.pimg img{width:100%;height:100%;object-fit:cover;display:block}
+body::before{will-change:auto}
+@media(max-width:759px){.track{will-change:auto}.hero{transform:none;-webkit-transform:none}}
 </style>
 </head>
 <body>
