@@ -461,7 +461,8 @@ function publicOrder(o, forAdmin) {
     name: o.name || '', email: o.email || '', username: o.username || '',
     refunded: !!o.refunded,
     created_at: o.created_at || 0, updated_at: o.updated_at || o.created_at || 0,
-    paid_at: o.paid_at || 0, completed_at: o.completed_at || 0
+    paid_at: o.paid_at || 0, completed_at: o.completed_at || 0,
+    fft_status: o.fft_status || '', auto_note: forAdmin ? (o.auto_note || '') : ''
   };
 }
 // কার্যকর ক্যাটালগ: FFX.html-এর ডিফল্ট প্যাকেজ + অ্যাডমিনের বদলানো দাম (config.prod)
@@ -503,6 +504,7 @@ function markOrderPaid(v, sess, explicit) {
   if (!o) return null;
   if (o.status === 'PROCESSING' || o.status === 'COMPLETED') {
     if (!o.invoice_id) { o.invoice_id = inv; o.updated_at = Date.now(); saveOrders(); }
+    if (o.status === 'PROCESSING') fftAutoDeliver(o);
     return o; // আগেই paid — দ্বিতীয়বার কিছু হবে না
   }
   if (o.status !== 'AWAITING_PAYMENT') return o;
@@ -518,6 +520,7 @@ function markOrderPaid(v, sess, explicit) {
   o.paid_at = Date.now();
   o.updated_at = Date.now();
   saveOrders();
+  fftAutoDeliver(o);
   return o;
 }
 function maskName(n) {
@@ -532,6 +535,229 @@ function newOrderId() {
     if (!orders.some(function (x) { return x.id === id; })) return id;
   }
   return 'ORD-' + Date.now().toString().slice(-6);
+}
+
+// ===== FreFireTopup Reseller API অটো ডেলিভারি =====
+// Key শুধু Render Environment-এ (FREFIRETOPUP_API_KEY); কোডে/লগে/অর্ডারে কখনো নয়।
+// Key না থাকলে অটো ডেলিভারি বন্ধ — আগের মতোই ম্যানুয়াল ডেলিভারি চলবে।
+const FREFIRETOPUP_API_KEY = (process.env.FREFIRETOPUP_API_KEY || '').trim();
+const FREFIRETOPUP_API_BASE = (process.env.FREFIRETOPUP_API_BASE || 'https://frefiretopup.com/api/v1').trim().replace(/\/$/, '');
+const FFT_POLL_MS = Math.max(50, Number(process.env.FREFIRETOPUP_POLL_MS) || 15000);
+const FFT_POLL_MAX_MS = 5 * 60 * 1000;
+const FFT_PRODUCTS = { uid: true, wm: true, wl: true, lu: true };
+let fftProductsCache = { at: 0, list: null };
+const fftInFlight = new Set();
+const fftPolling = new Set();
+
+function fftLog(orderId, msg) {
+  console.log('[FreFireTopup ' + orderId + '] ' + msg);
+}
+async function fftApi(method, apiPath, payload) {
+  const r = await fetch(FREFIRETOPUP_API_BASE + apiPath, {
+    method: method,
+    headers: {
+      'Authorization': 'Bearer ' + FREFIRETOPUP_API_KEY,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: payload ? JSON.stringify(payload) : undefined,
+    signal: AbortSignal.timeout(30000)
+  });
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok || !j || j.ok !== true) {
+    const code = (j && j.error && j.error.code) || ('http_' + r.status);
+    const err = new Error('FreFireTopup API error: ' + code);
+    err.code = code;
+    throw err;
+  }
+  return j.data;
+}
+async function fftGetProducts() {
+  if (fftProductsCache.list && Date.now() - fftProductsCache.at < 10 * 60 * 1000) return fftProductsCache.list;
+  const data = await fftApi('GET', '/products');
+  const list = Array.isArray(data) ? data : [];
+  fftProductsCache = { at: Date.now(), list: list };
+  return list;
+}
+function fftNorm(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// সাইটের প্যাকেজ নাম থেকে API প্যাকেজ মেলানো (নাম/amount দেখে; মিল না হলে null = ম্যানুয়াল)
+function fftMatchPackage(order, list) {
+  const name = fftNorm(order.package);
+  const usable = list.filter(function (p) { return p && p.package_id && p.in_stock !== false; });
+  function apiName(p) { return fftNorm((p.product_name || '') + ' ' + (p.name || '') + ' ' + (p.product || '')); }
+  function multiplier(s) {
+    const m = s.match(/(?:^| )(\d+) ?x(?: |$)/);
+    return m ? Number(m[1]) : 1;
+  }
+  // Level Up Pass (Full / Level N)
+  if (/level up/.test(name)) {
+    const lvl = name.match(/level (\d+)/);
+    return usable.filter(function (p) {
+      const an = apiName(p);
+      if (!/level up/.test(an)) return false;
+      if (/full/.test(name)) return /full/.test(an);
+      const al = an.match(/level (\d+)/);
+      return !!(lvl && al && Number(al[1]) === Number(lvl[1]));
+    })[0] || null;
+  }
+  // Weekly Lite (1X/2X/...)
+  if (/weekly lite/.test(name)) {
+    const want = multiplier(name);
+    return usable.filter(function (p) {
+      const an = apiName(p);
+      return /weekly lite/.test(an) && multiplier(an) === want;
+    })[0] || null;
+  }
+  // Weekly / Monthly (কম্বো হলে শুধু হুবহু কম্বো প্যাকেজ থাকলেই)
+  if (/weekly|monthly/.test(name)) {
+    const w = (name.match(/(\d+) ?x weekly/) || [])[1];
+    const mo = (name.match(/(\d+) ?x monthly/) || [])[1];
+    const wantW = /weekly/.test(name) ? Number(w || 1) : 0;
+    const wantM = /monthly/.test(name) ? Number(mo || 1) : 0;
+    return usable.filter(function (p) {
+      const an = apiName(p);
+      if (/weekly lite|level up|diamond/.test(an)) return false;
+      const aw = (an.match(/(\d+) ?x weekly/) || [])[1];
+      const am = (an.match(/(\d+) ?x monthly/) || [])[1];
+      const gotW = /weekly/.test(an) ? Number(aw || 1) : 0;
+      const gotM = /monthly/.test(an) ? Number(am || 1) : 0;
+      return gotW === wantW && gotM === wantM && (gotW > 0 || gotM > 0);
+    })[0] || null;
+  }
+  // Diamond প্যাক (amount মিলিয়ে)
+  const dm = name.match(/(\d+) diamond/);
+  if (dm) {
+    const want = Number(dm[1]);
+    return usable.filter(function (p) {
+      const an = apiName(p);
+      if (/level up|weekly|monthly/.test(an)) return false;
+      if (Number(p.amount) === want) return true;
+      const am = an.match(/(\d+) diamond/);
+      return !!(am && Number(am[1]) === want);
+    })[0] || null;
+  }
+  return null;
+}
+function fftPlayerId(order) {
+  const fields = Array.isArray(order.fields) ? order.fields : [];
+  for (const f of fields) {
+    if (!f || f.enc) continue;
+    const id = String(f.id || '');
+    const label = String(f.label || '');
+    const value = String(f.value || '').trim();
+    if (!/^[A-Za-z0-9]{4,32}$/.test(value)) continue;
+    if (/^(uidInp|wmInp|wlInp|luInp)$/.test(id) || /player|uid|গেমের আইডি/i.test(id + ' ' + label)) return value;
+  }
+  return '';
+}
+function fftNote(order, note, historyStatus) {
+  if (order.auto_note === note) return;
+  order.auto_note = note;
+  if (historyStatus) {
+    order.history = (Array.isArray(order.history) ? order.history : []).concat([{ status: historyStatus, at: Date.now() }]);
+  }
+  order.updated_at = Date.now();
+  saveOrders();
+}
+function fftApplyStatus(order, data) {
+  if (!data) return false;
+  if (data.order_no && !order.fft_order_no) order.fft_order_no = String(data.order_no);
+  const st = String(data.status || '').toLowerCase();
+  if (st) order.fft_status = st;
+  if (st === 'completed') {
+    if (order.status === 'PROCESSING') {
+      order.status = 'COMPLETED';
+      order.completed_at = Date.now();
+      order.auto_note = '';
+      order.history = (Array.isArray(order.history) ? order.history : []).concat([{ status: 'completed', at: Date.now() }]);
+      fftLog(order.id, 'auto-delivery completed');
+    }
+    order.updated_at = Date.now();
+    saveOrders();
+    return true;
+  }
+  if (st === 'failed' || st === 'refunded' || st === 'partial' || st === 'partial_refunded') {
+    // কাস্টমারকে অটো রিফান্ড নয় — ম্যানুয়াল দেখার জন্য PROCESSING-এই থাকবে
+    fftNote(order, 'FreFireTopup অটো ডেলিভারি ' + st + ' — ম্যানুয়ালি দেখুন', 'auto_failed');
+    fftLog(order.id, 'auto-delivery ' + st + ' (manual handling)');
+    return true;
+  }
+  order.updated_at = Date.now();
+  saveOrders();
+  return false;
+}
+function fftPoll(order, startedAt) {
+  if (!FREFIRETOPUP_API_KEY || !order.fft_order_no || fftPolling.has(order.id)) return;
+  fftPolling.add(order.id);
+  const start = startedAt || Date.now();
+  const tick = async function () {
+    try {
+      const data = await fftApi('GET', '/orders/' + encodeURIComponent(order.fft_order_no));
+      if (fftApplyStatus(order, data)) { fftPolling.delete(order.id); return; }
+    } catch (e) {
+      fftLog(order.id, 'poll error ' + ((e && e.code) || 'network'));
+    }
+    if (order.status !== 'PROCESSING' || Date.now() - start > FFT_POLL_MAX_MS) {
+      fftPolling.delete(order.id);
+      return;
+    }
+    const t = setTimeout(tick, FFT_POLL_MS);
+    if (t.unref) t.unref();
+  };
+  const t = setTimeout(tick, FFT_POLL_MS);
+  if (t.unref) t.unref();
+}
+// পেমেন্ট পাওয়া অর্ডারে অটো ডেলিভারি চেষ্টা (async, HTTP রেসপন্স আটকায় না)
+function fftAutoDeliver(order) {
+  if (!FREFIRETOPUP_API_KEY || !order || order.status !== 'PROCESSING') return;
+  if (!FFT_PRODUCTS[order.product_key]) return;
+  if (order.fft_order_no) { fftPoll(order); return; }
+  if (fftInFlight.has(order.id)) return;
+  const playerId = fftPlayerId(order);
+  if (!playerId) return;
+  fftInFlight.add(order.id);
+  (async function () {
+    try {
+      const list = await fftGetProducts();
+      const pkg = fftMatchPackage(order, list);
+      if (!pkg) {
+        fftNote(order, 'FreFireTopup API-তে এই প্যাকেজ মেলেনি — ম্যানুয়াল ডেলিভারি', 'auto_skipped');
+        fftLog(order.id, 'no matching API package (manual)');
+        return;
+      }
+      const apiPrice = Number(pkg.price);
+      if (!Number.isFinite(apiPrice) || apiPrice > Number(order.price)) {
+        // লসে বিক্রি নয় — ম্যানুয়াল হাতে থাকবে
+        fftNote(order, 'FreFireTopup API দাম ৳' + apiPrice + ' সাইটের দাম ৳' + order.price + '-এর বেশি — অটো ডেলিভারি বাদ, ম্যানুয়ালি দেখুন', 'auto_skipped');
+        fftLog(order.id, 'API price above site price (manual)');
+        return;
+      }
+      const data = await fftApi('POST', '/orders', {
+        package_id: pkg.package_id,
+        player_id: playerId,
+        reference: order.id
+      });
+      order.fft_price = apiPrice;
+      fftLog(order.id, 'API order placed, status ' + String((data && data.status) || 'processing'));
+      if (!fftApplyStatus(order, data)) fftPoll(order);
+    } catch (e) {
+      const code = (e && e.code) || 'network';
+      fftNote(order, 'FreFireTopup অটো ডেলিভারি হয়নি (' + code + ') — ম্যানুয়ালি দেখুন', 'auto_failed');
+      fftLog(order.id, 'auto-delivery error ' + code);
+    } finally {
+      fftInFlight.delete(order.id);
+    }
+  })();
+}
+// সার্ভার চালুর পর অর্ধেক ডেলিভারির পোলিং আবার শুরু
+function fftResumePolling() {
+  if (!FREFIRETOPUP_API_KEY) return;
+  orders.forEach(function (o) {
+    if (o && o.status === 'PROCESSING' && o.fft_order_no) fftPoll(o);
+  });
 }
 
 // ===== Admin দিয়ে বদলানো যায় এমন পেমেন্ট মাধ্যম =====
@@ -774,7 +1000,7 @@ async function initStorage() {
   loadUsers();
   loadPayments();
   loadOrders();
-  if (!USE_GH) return;
+  if (!USE_GH) { fftResumePolling(); return; }
   if (!GH_REPO) {
     storage.ok = false;
     storage.error = 'repo নাম পাওয়া যায়নি। Render Environment এ FFX-REPO = username/repo দিন';
@@ -839,6 +1065,7 @@ async function initStorage() {
     } catch (e) {}
     storage.ok = true;
     storage.error = null;
+    fftResumePolling();
   } catch (e) {
     storage.ok = false;
     storage.error = e.message || 'GitHub সংযোগ হয়নি';
@@ -1502,6 +1729,7 @@ async function handleApi(req, res, pathname) {
         orders.unshift(order);
         if (orders.length > 1000) orders.length = 1000;
         saveOrders();
+        fftAutoDeliver(order);
         return sendJson(res, 200, { ok: true, order: publicOrder(order, false), balance: u.balance });
       }
       // Instant Pay: আগে checkout তৈরি, সফল হলেই অর্ডার সেভ (ব্যর্থ হলে অর্ডার থাকবে না)
