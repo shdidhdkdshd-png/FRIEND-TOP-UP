@@ -1459,6 +1459,7 @@ function applySeo(html) {
     .replace(/<title>[\s\S]*?<\/title>/i, '')
     .replace(/<meta\s+[^>]*(?:name|property)\s*=\s*"(?:description|robots|og:[^"]*|twitter:[^"]*)"[^>]*>/gi, '')
     .replace(/<link\s+[^>]*rel\s*=\s*"canonical"[^>]*>/gi, '')
+    .replace(/<link\s+[^>]*rel\s*=\s*"(?:icon|shortcut icon)"[^>]*>/gi, '')
     .replace(/<script\s+[^>]*type\s*=\s*"application\/ld\+json"[^>]*>[\s\S]*?<\/script>/gi, '');
   const ld = {
     '@context': 'https://schema.org',
@@ -1483,6 +1484,10 @@ function applySeo(html) {
     '<meta name="description" content="' + esc(SEO_DESC) + '">',
     '<meta name="robots" content="index, follow">',
     '<link rel="canonical" href="' + SITE_URL + '/">',
+    // Google Search favicon must be square (multiple of 48px); the admin
+    // header logo is wide (512x171) so Google ignores it. Use the square
+    // 512x512 app icon for search/tab only; visible header logo unchanged.
+    '<link rel="icon" type="image/jpeg" sizes="512x512" href="' + SITE_URL + '/icon-512.jpg">',
     '<meta property="og:type" content="website">',
     '<meta property="og:site_name" content="Friend Top-Up">',
     '<meta property="og:title" content="' + esc(SEO_TITLE) + '">',
