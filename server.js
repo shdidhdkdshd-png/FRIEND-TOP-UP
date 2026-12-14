@@ -462,7 +462,7 @@ function publicOrder(o, forAdmin) {
     refunded: !!o.refunded,
     created_at: o.created_at || 0, updated_at: o.updated_at || o.created_at || 0,
     paid_at: o.paid_at || 0, completed_at: o.completed_at || 0,
-    fft_status: o.fft_status || '', auto_note: forAdmin ? (o.auto_note || '') : ''
+    fft_status: o.fft_status || '', vertex_status: o.vertex_status || '', auto_supplier: o.auto_supplier || '', auto_note: forAdmin ? (o.auto_note || '') : ''
   };
 }
 // কার্যকর ক্যাটালগ: FFX.html-এর ডিফল্ট প্যাকেজ + অ্যাডমিনের বদলানো দাম (config.prod)
@@ -504,7 +504,7 @@ function markOrderPaid(v, sess, explicit) {
   if (!o) return null;
   if (o.status === 'PROCESSING' || o.status === 'COMPLETED') {
     if (!o.invoice_id) { o.invoice_id = inv; o.updated_at = Date.now(); saveOrders(); }
-    if (o.status === 'PROCESSING') fftAutoDeliver(o);
+    if (o.status === 'PROCESSING') autoDeliver(o);
     return o; // আগেই paid — দ্বিতীয়বার কিছু হবে না
   }
   if (o.status !== 'AWAITING_PAYMENT') return o;
@@ -520,7 +520,7 @@ function markOrderPaid(v, sess, explicit) {
   o.paid_at = Date.now();
   o.updated_at = Date.now();
   saveOrders();
-  fftAutoDeliver(o);
+  autoDeliver(o);
   return o;
 }
 function maskName(n) {
@@ -731,7 +731,7 @@ function fftAutoDeliver(order) {
       const apiPrice = Number(pkg.price);
       if (!Number.isFinite(apiPrice) || apiPrice > Number(order.price)) {
         // লসে বিক্রি নয় — ম্যানুয়াল হাতে থাকবে
-        fftNote(order, 'FreFireTopup API দাম ৳' + apiPrice + ' সাইটের দাম ৳' + order.price + '-এর বেশি — অটো ডেলিভারি বাদ, ম্যানুয়ালি দেখুন', 'auto_skipped');
+        fftNote(order, 'FreFireTopup অটো ডেলিভারি লসে পড়বে — ম্যানুয়ালি দেখুন', 'auto_skipped');
         fftLog(order.id, 'API price above site price (manual)');
         return;
       }
@@ -741,6 +741,7 @@ function fftAutoDeliver(order) {
         reference: order.id
       });
       order.fft_price = apiPrice;
+      order.auto_supplier = 'FreFireTopup';
       fftLog(order.id, 'API order placed, status ' + String((data && data.status) || 'processing'));
       if (!fftApplyStatus(order, data)) fftPoll(order);
     } catch (e) {
@@ -757,6 +758,203 @@ function fftResumePolling() {
   if (!FREFIRETOPUP_API_KEY) return;
   orders.forEach(function (o) {
     if (o && o.status === 'PROCESSING' && o.fft_order_no) fftPoll(o);
+  });
+}
+
+
+// ===== Vertex Bazaar Reseller API (দ্বিতীয়/সস্তা সাপ্লায়ার) =====
+// Key শুধু Render Environment-এ (VERTEX_API_KEY); কোডে/লগে/ক্লায়েন্টে কখনো নয়।
+// সস্তা হলে Vertex আগে; নিশ্চিত ব্যর্থ হলে FreFireTopup ফলব্যাক। Vertex
+// processing থাকলে FreFireTopup অর্ডার নয় — ডাবল ডেলিভারি হবে না।
+const VERTEX_API_KEY = (process.env.VERTEX_API_KEY || '').trim();
+const VERTEX_API_BASE = (process.env.VERTEX_API_BASE || 'https://vertexbazaar.com').trim().replace(/\/$/, '');
+const VERTEX_POLL_MS = Math.max(50, Number(process.env.VERTEX_POLL_MS) || FFT_POLL_MS);
+let vertexCache = { at: 0, product: null, variations: null, rate: 0 };
+const vertexPolling = new Set();
+const autoInFlight = new Set();
+
+function vertexLog(orderId, msg) { console.log('[Vertex ' + orderId + '] ' + msg); }
+async function vertexApi(method, apiPath, payload, timeoutMs) {
+  const r = await fetch(VERTEX_API_BASE + apiPath, {
+    method: method,
+    headers: { 'X-Api-Key': VERTEX_API_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: payload ? JSON.stringify(payload) : undefined,
+    signal: AbortSignal.timeout(timeoutMs || 30000)
+  });
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok || !j || j.ok !== true) {
+    const code = (j && j.error && j.error.code) || ('http_' + r.status);
+    const err = new Error('Vertex API error: ' + code);
+    err.code = code;
+    err.definite = !!(j && j.error && j.error.code); // সার্ভার স্পষ্ট refuse করেছে
+    throw err;
+  }
+  return j.data;
+}
+function vertexList(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  for (const k of ['products', 'items', 'results', 'data']) if (Array.isArray(data[k])) return data[k];
+  return [];
+}
+// Free Fire BD প্রোডাক্ট ডাইনামিকভাবে খোঁজা (ID হার্ডকোড নয়)
+async function vertexGetCatalog() {
+  if (vertexCache.product && Date.now() - vertexCache.at < 10 * 60 * 1000) return vertexCache;
+  const data = await vertexApi('GET', '/api/v1/reseller/products?group=top_up&per_page=100&page=1');
+  const list = vertexList(data);
+  let best = null, bestScore = -1;
+  for (const prod of list) {
+    const n = fftNorm((prod.name || '') + ' ' + (prod.slug || ''));
+    if (!/free fire/.test(n)) continue;
+    if (/indo|indonesia|shell|unipin|like|voucher|pin/.test(n)) continue;
+    let score = 0;
+    if (/\bbd\b|bangladesh/.test(n)) score += 4;
+    if (/diamond|uid|top up|topup/.test(n)) score += 2;
+    if (prod.in_stock !== false) score += 1;
+    if (score > bestScore) { bestScore = score; best = prod; }
+  }
+  if (!best) throw Object.assign(new Error('Vertex Free Fire product not found'), { code: 'PRODUCT_NOT_FOUND', definite: true });
+  const detail = await vertexApi('GET', '/api/v1/reseller/products/' + encodeURIComponent(best.id));
+  const d = (detail && detail.product) || detail || {};
+  const variations = d.variations || d.packages || best.variations || [];
+  let rate = Number(d.usdt_rate || (detail && detail.usdt_rate) || 0);
+  if (!rate) {
+    try { const w = await vertexApi('GET', '/api/v1/reseller/wallet'); rate = Number((w && w.usdt_rate) || 0); } catch (e) {}
+  }
+  vertexCache = { at: Date.now(), product: best, variations: variations, rate: rate };
+  return vertexCache;
+}
+// অর্ডারের জন্য Vertex variation + BDT খরচ (মিল/rate না হলে null)
+async function vertexQuote(order) {
+  const cat = await vertexGetCatalog();
+  if (!cat.rate) return null;
+  const synthetic = (cat.variations || []).filter(function (v) { return v && v.in_stock !== false; }).map(function (v) {
+    const label = String(v.label || v.name || '');
+    const dm = fftNorm(label).match(/(\d+) diamond/);
+    return { package_id: v.id, name: label, product_name: '', product: '', amount: dm ? Number(dm[1]) : 0, _v: v };
+  });
+  const hit = fftMatchPackage(order, synthetic);
+  if (!hit) return null;
+  const usdt = Number(hit._v.reseller_price_usdt != null ? hit._v.reseller_price_usdt : hit._v.price_usdt);
+  if (!Number.isFinite(usdt) || usdt <= 0) return null;
+  return { product_id: cat.product.id, variation_id: hit._v.id, costBdt: usdt * cat.rate };
+}
+function vertexApplyStatus(order, data) {
+  const o = (data && data.order) || data || {};
+  if (o.id && !order.vertex_order_id) order.vertex_order_id = String(o.id);
+  const st = String(o.status || '').toLowerCase();
+  if (st) order.vertex_status = st;
+  if (st === 'completed' || st === 'complete' || st === 'delivered' || st === 'success') {
+    if (order.status === 'PROCESSING') {
+      order.status = 'COMPLETED';
+      order.completed_at = Date.now();
+      order.auto_note = '';
+      order.history = (Array.isArray(order.history) ? order.history : []).concat([{ status: 'completed', at: Date.now() }]);
+      vertexLog(order.id, 'auto-delivery completed');
+    }
+    order.updated_at = Date.now(); saveOrders();
+    return 'completed';
+  }
+  if (st === 'failed' || st === 'refunded' || st === 'cancelled' || st === 'canceled' || st === 'rejected') {
+    order.updated_at = Date.now(); saveOrders();
+    vertexLog(order.id, 'auto-delivery ' + st + ' (fallback/manual)');
+    return 'failed';
+  }
+  if (st === 'partial' || st === 'partial_refunded') {
+    // আংশিক ডেলিভারি — ফলব্যাক নয়, ম্যানুয়াল
+    fftNote(order, 'Vertex Bazaar অটো ডেলিভারি ' + st + ' — ম্যানুয়ালি দেখুন', 'auto_failed');
+    return 'partial';
+  }
+  order.updated_at = Date.now(); saveOrders();
+  return '';
+}
+function vertexPoll(order, startedAt) {
+  if (!VERTEX_API_KEY || !order.vertex_order_id || vertexPolling.has(order.id)) return;
+  vertexPolling.add(order.id);
+  const start = startedAt || Date.now();
+  const tick = async function () {
+    try {
+      const data = await vertexApi('GET', '/api/v1/reseller/orders/' + encodeURIComponent(order.vertex_order_id));
+      const r = vertexApplyStatus(order, data);
+      if (r === 'completed' || r === 'partial') { vertexPolling.delete(order.id); return; }
+      if (r === 'failed') {
+        vertexPolling.delete(order.id);
+        if (order.status === 'PROCESSING' && !order.fft_order_no) fftAutoDeliver(order); // নিশ্চিত ব্যর্থ — ফলব্যাক
+        return;
+      }
+    } catch (e) {
+      vertexLog(order.id, 'poll error ' + ((e && e.code) || 'network'));
+    }
+    if (order.status !== 'PROCESSING' || Date.now() - start > FFT_POLL_MAX_MS) { vertexPolling.delete(order.id); return; }
+    const t = setTimeout(tick, VERTEX_POLL_MS);
+    if (t.unref) t.unref();
+  };
+  const t = setTimeout(tick, VERTEX_POLL_MS);
+  if (t.unref) t.unref();
+}
+// true = Vertex অর্ডার তৈরি হয়েছে (processing/completed); false = নিশ্চিত হয়নি, ফলব্যাক চলবে
+async function vertexTryDeliver(order, playerId, quote) {
+  try {
+    const data = await vertexApi('POST', '/api/v1/reseller/orders', {
+      product_id: quote.product_id,
+      variation_id: quote.variation_id,
+      quantity: 1,
+      client_ref: order.id,
+      fields: { player_id: playerId }
+    });
+    order.auto_supplier = 'Vertex Bazaar';
+    const r = vertexApplyStatus(order, data);
+    vertexLog(order.id, 'API order placed, status ' + String(order.vertex_status || 'processing'));
+    if (r === 'failed') return false;
+    if (!r) vertexPoll(order);
+    return true;
+  } catch (e) {
+    const code = (e && e.code) || 'network';
+    vertexLog(order.id, 'auto-delivery error ' + code);
+    if (e && e.definite) return false; // INSUFFICIENT_WALLET ইত্যাদি — চার্জ হয়নি
+    // অস্পষ্ট (timeout/network): অর্ডার তৈরি হয়ে থাকতে পারে — ডাবল ডেলিভারি এড়াতে ফলব্যাক নয়
+    fftNote(order, 'Vertex Bazaar অটো ডেলিভারির অবস্থা অস্পষ্ট (' + code + ') — ম্যানুয়ালি দেখুন', 'auto_failed');
+    return true;
+  }
+}
+// ===== সাপ্লায়ার বাছাই: সস্তা আগে, ব্যর্থ হলে ফলব্যাক =====
+function autoDeliver(order) {
+  if (!order || order.status !== 'PROCESSING') return;
+  if (!FFT_PRODUCTS[order.product_key]) return;
+  if (order.vertex_order_id && order.vertex_status !== 'failed' && order.vertex_status !== 'refunded') { vertexPoll(order); return; }
+  if (order.fft_order_no) { fftPoll(order); return; }
+  if (autoInFlight.has(order.id)) return;
+  const playerId = fftPlayerId(order);
+  if (!playerId) return;
+  if (!VERTEX_API_KEY) { fftAutoDeliver(order); return; }
+  autoInFlight.add(order.id);
+  (async function () {
+    try {
+      let quote = null;
+      try { quote = await vertexQuote(order); } catch (e) { vertexLog(order.id, 'quote error ' + ((e && e.code) || 'network')); }
+      if (!quote || quote.costBdt > Number(order.price)) { fftAutoDeliver(order); return; }
+      // FreFireTopup খরচের সাথে তুলনা (না পেলে Vertex-ই)
+      let fftCost = null;
+      if (FREFIRETOPUP_API_KEY) {
+        try {
+          const pkg = fftMatchPackage(order, await fftGetProducts());
+          if (pkg && Number.isFinite(Number(pkg.price))) fftCost = Number(pkg.price);
+        } catch (e) {}
+      }
+      if (fftCost != null && fftCost <= quote.costBdt && fftCost <= Number(order.price)) { fftAutoDeliver(order); return; }
+      const placed = await vertexTryDeliver(order, playerId, quote);
+      if (!placed && order.status === 'PROCESSING' && !order.fft_order_no) fftAutoDeliver(order);
+    } finally {
+      autoInFlight.delete(order.id);
+    }
+  })();
+}
+function vertexResumePolling() {
+  if (!VERTEX_API_KEY) return;
+  orders.forEach(function (o) {
+    if (o && o.status === 'PROCESSING' && o.vertex_order_id &&
+        o.vertex_status !== 'failed' && o.vertex_status !== 'refunded') vertexPoll(o);
   });
 }
 
@@ -1190,7 +1388,7 @@ async function initStorage() {
   loadPayments();
   loadOrders();
   loadFftSync();
-  if (!USE_GH) { fftResumePolling(); fftEnsureSync(); return; }
+  if (!USE_GH) { fftResumePolling(); vertexResumePolling(); fftEnsureSync(); return; }
   if (!GH_REPO) {
     storage.ok = false;
     storage.error = 'repo নাম পাওয়া যায়নি। Render Environment এ FFX-REPO = username/repo দিন';
@@ -1265,6 +1463,7 @@ async function initStorage() {
     storage.ok = true;
     storage.error = null;
     fftResumePolling();
+    vertexResumePolling();
     fftEnsureSync();
   } catch (e) {
     storage.ok = false;
@@ -1947,7 +2146,7 @@ async function handleApi(req, res, pathname) {
         orders.unshift(order);
         if (orders.length > 1000) orders.length = 1000;
         saveOrders();
-        fftAutoDeliver(order);
+        autoDeliver(order);
         return sendJson(res, 200, { ok: true, order: publicOrder(order, false), balance: u.balance });
       }
       // Instant Pay: আগে checkout তৈরি, সফল হলেই অর্ডার সেভ (ব্যর্থ হলে অর্ডার থাকবে না)
