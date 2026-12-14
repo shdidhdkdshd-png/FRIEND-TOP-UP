@@ -474,7 +474,7 @@ function effectiveProduct(key) {
   return {
     key: key,
     title: c.title || d.title || c.name || d.name || key,
-    packages: (c.packages && c.packages.length ? c.packages : d.packages) || []
+    packages: fftMergedPackages(key, d.packages || [])
   };
 }
 function parseMetadata(v) {
@@ -552,7 +552,7 @@ const fftPolling = new Set();
 function fftLog(orderId, msg) {
   console.log('[FreFireTopup ' + orderId + '] ' + msg);
 }
-async function fftApi(method, apiPath, payload) {
+async function fftApi(method, apiPath, payload, timeoutMs) {
   const r = await fetch(FREFIRETOPUP_API_BASE + apiPath, {
     method: method,
     headers: {
@@ -561,7 +561,7 @@ async function fftApi(method, apiPath, payload) {
       'Accept': 'application/json'
     },
     body: payload ? JSON.stringify(payload) : undefined,
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(timeoutMs || 30000)
   });
   let j = null;
   try { j = await r.json(); } catch (e) { j = null; }
@@ -760,6 +760,195 @@ function fftResumePolling() {
   });
 }
 
+// ===== FreFireTopup প্যাকেজ/দাম অটো-সিঙ্ক =====
+// API-তে নতুন প্যাকেজ এলে সাইটে নিজে নিজে দেখাবে; দাম = API দাম + মার্জিন,
+// তবে অনুমোদিত দামের নিচে কখনো নয়। API কেনা দাম/key ক্লায়েন্টে যায় না —
+// শুধু সাইটের বিক্রির দাম। Admin config-এ প্যাকেজ সেভ থাকলে সেটাই জিতবে।
+const FFT_SYNC_FILE = path.join(DATA_DIR, 'fft-sync.json');
+const FFT_SYNC_TTL_MS = 10 * 60 * 1000;
+const FFT_PRICE_FLOOR = {
+  '25 Diamond': 22, '50 Diamond': 40, '115 Diamond': 85, '240 Diamond': 165,
+  '355 Diamond': 245, '480 Diamond': 325, '610 Diamond': 410, '1240 Diamond': 815,
+  '2530 Diamond': 1600, '5060 Diamond': 3160, '10120 Diamond': 6280,
+  'WEEKLY': 165, 'MONTHLY': 800, '1X Weekly Lite': 45
+};
+let fftSync = null;          // {at, ok, error, added, updated, removed, unavailable, packages:{uid:[...],...}}
+let fftSyncLoaded = false;
+let fftSyncInFlight = null;
+
+function loadFftSync() {
+  if (fftSyncLoaded) return;
+  fftSyncLoaded = true;
+  try {
+    const j = JSON.parse(fs.readFileSync(FFT_SYNC_FILE, 'utf8'));
+    if (j && typeof j === 'object' && j.packages) fftSync = j;
+  } catch (e) {}
+}
+function saveFftSync() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(FFT_SYNC_FILE + '.tmp', JSON.stringify(fftSync, null, 2));
+    fs.renameSync(FFT_SYNC_FILE + '.tmp', FFT_SYNC_FILE);
+  } catch (e) {}
+  if (USE_GH && typeof storage !== 'undefined' && storage.ok) {
+    enqueue(function () { return ghPut(GH_DIR + '/fft-sync.json', Buffer.from(JSON.stringify(fftSync, null, 2)), 'Update FreFireTopup sync status'); }).catch(function () {});
+  }
+}
+function fftSitePrice(apiPrice, name, staticPrice) {
+  const floor = Math.max(FFT_PRICE_FLOOR[name] || 0, Number(staticPrice) || 0);
+  // জানা প্যাকেজে অনুমোদিত দামই থাকবে (খরচ বেড়ে গেলে অন্তত ৳২ লাভ);
+  // নতুন প্যাকেজে API দাম + max(৳২, ~৬%) মার্জিন।
+  if (floor) return Math.max(floor, Math.ceil(apiPrice) + 2);
+  return Math.ceil(apiPrice + Math.max(2, Math.ceil(apiPrice * 0.06)));
+}
+// API প্যাকেজ -> সাইটের প্রোডাক্ট + ক্যানোনিকাল নাম (অটো ডেলিভারির ম্যাচার যেন মেলাতে পারে)
+function fftClassify(p) {
+  const an = fftNorm((p.product_name || '') + ' ' + (p.name || '') + ' ' + (p.product || ''));
+  if (/indo|shell|unipin|voucher|like/.test(an)) return null;
+  if (Array.isArray(p.requires) && p.requires.length && p.requires.indexOf('player_id') < 0) return null;
+  function mult(word) {
+    const a = an.match(new RegExp('(\\d+) ?x ' + word));
+    const b = an.match(new RegExp(word + ' ?x ?(\\d+)'));
+    return Number((a && a[1]) || (b && b[1]) || 1);
+  }
+  if (/level up/.test(an)) {
+    if (/full/.test(an)) return [{ key: 'lu', name: 'Full Level Up (1270 Diamond)' }];
+    const lvl = an.match(/level (\d+)/);
+    if (lvl) return [{ key: 'lu', name: 'Level Up Package - Level ' + lvl[1] }];
+    return null;
+  }
+  if (/weekly lite/.test(an)) return [{ key: 'wl', name: mult('weekly lite') + 'X Weekly Lite' }];
+  if (/weekly|monthly/.test(an)) {
+    const w = /weekly/.test(an) ? mult('weekly') : 0;
+    const mo = /monthly/.test(an) ? mult('monthly') : 0;
+    let name;
+    if (w && mo) name = w + 'X WEEKLY+' + mo + 'X MONTHLY';
+    else if (w) name = w > 1 ? w + 'X WEEKLY' : 'WEEKLY';
+    else name = mo > 1 ? mo + 'X MONTHLY' : 'MONTHLY';
+    const out = [{ key: 'wm', name: name }];
+    if ((w === 1 && !mo) || (mo === 1 && !w)) out.push({ key: 'uid', name: name });
+    return out;
+  }
+  const dm = an.match(/(\d+) diamond/);
+  const amount = Number(p.amount) || (dm ? Number(dm[1]) : 0);
+  if (amount > 0 && (/diamond/.test(an) || /uid|topup|top up/.test(an))) {
+    return [{ key: 'uid', name: amount + ' Diamond' }];
+  }
+  return null;
+}
+function fftBuildSynced(list) {
+  const defs = getDefaults();
+  const packages = { uid: [], wm: [], wl: [], lu: [] };
+  const unavailable = [];
+  const seen = {};
+  (Array.isArray(list) ? list : []).forEach(function (p) {
+    if (!p || !p.package_id) return;
+    const targets = fftClassify(p);
+    if (!targets) return;
+    const apiPrice = Number(p.price);
+    if (!Number.isFinite(apiPrice) || apiPrice <= 0) return;
+    targets.forEach(function (t) {
+      const id = t.key + '|' + t.name;
+      if (seen[id]) return;
+      seen[id] = true;
+      if (p.in_stock === false) { unavailable.push({ product: t.key, name: t.name }); return; }
+      const stat = ((defs[t.key] || {}).packages || []).filter(function (x) { return x.name === t.name; })[0];
+      packages[t.key].push({ name: t.name, label: t.name, price: fftSitePrice(apiPrice, t.name, stat && stat.price) });
+    });
+  });
+  return { packages: packages, unavailable: unavailable };
+}
+async function fftDoSync() {
+  loadFftSync();
+  const prev = fftSync;
+  try {
+    const data = await fftApi('GET', '/products', null, 8000);
+    const list = Array.isArray(data) ? data : [];
+    fftProductsCache = { at: Date.now(), list: list };
+    const built = fftBuildSynced(list);
+    const defs = getDefaults();
+    const added = [], updated = [], removed = [];
+    Object.keys(built.packages).forEach(function (key) {
+      const prevMap = {};
+      ((prev && prev.packages && prev.packages[key]) || []).forEach(function (x) { prevMap[x.name] = x.price; });
+      const staticMap = {};
+      ((defs[key] || {}).packages || []).forEach(function (x) { staticMap[x.name] = x.price; });
+      const nowNames = {};
+      built.packages[key].forEach(function (x) {
+        nowNames[x.name] = true;
+        if (!(x.name in prevMap) && !(x.name in staticMap)) added.push({ product: key, name: x.name, price: x.price });
+        else if ((x.name in prevMap) && prevMap[x.name] !== x.price) updated.push({ product: key, name: x.name, price: x.price, from: prevMap[x.name] });
+        else if (!(x.name in prevMap) && (x.name in staticMap) && staticMap[x.name] !== x.price) updated.push({ product: key, name: x.name, price: x.price, from: staticMap[x.name] });
+      });
+      Object.keys(prevMap).forEach(function (name) {
+        if (!nowNames[name]) removed.push({ product: key, name: name, price: prevMap[name] });
+      });
+    });
+    const goneMap = {};
+    ((prev && prev.gone) || []).concat(removed).forEach(function (x) { goneMap[x.product + '|' + x.name] = x; });
+    Object.keys(built.packages).forEach(function (key) {
+      built.packages[key].forEach(function (x) { delete goneMap[key + '|' + x.name]; });
+    });
+    fftSync = { at: Date.now(), ok: true, error: '', added: added, updated: updated, removed: removed, gone: Object.values(goneMap), unavailable: built.unavailable, packages: built.packages };
+    saveFftSync();
+    console.log('[FreFireTopup sync] ok, +' + added.length + ' added, ' + updated.length + ' updated, ' + removed.length + ' removed');
+  } catch (e) {
+    const code = (e && e.code) || 'network';
+    fftSync = {
+      at: Date.now(), ok: false, error: code, added: [], updated: [], removed: [],
+      gone: (prev && prev.gone) || [],
+      unavailable: (prev && prev.unavailable) || [],
+      packages: (prev && prev.packages) || { uid: [], wm: [], wl: [], lu: [] }
+    };
+    saveFftSync();
+    console.log('[FreFireTopup sync] failed: ' + code);
+  }
+  return fftSync;
+}
+// ক্যাশ ১০ মিনিট; মেয়াদ শেষ হলে নতুন সিঙ্ক (একসাথে একটাই)
+function fftEnsureSync(force) {
+  loadFftSync();
+  if (!FREFIRETOPUP_API_KEY) return Promise.resolve(null);
+  if (!force && fftSync && fftSync.ok && Date.now() - fftSync.at < FFT_SYNC_TTL_MS) return Promise.resolve(fftSync);
+  if (!force && fftSync && !fftSync.ok && Date.now() - fftSync.at < 60 * 1000) return Promise.resolve(fftSync);
+  if (!fftSyncInFlight) fftSyncInFlight = fftDoSync().finally(function () { fftSyncInFlight = null; });
+  return fftSyncInFlight;
+}
+// কার্যকর প্যাকেজ: admin override > static + synced (synced দাম/নতুন প্যাকেজ জেতে,
+// আগে synced ছিল কিন্তু এখন নেই এমন প্যাকেজ বাদ; static কম্বো/কম্পোজিট থাকে)
+function fftMergedPackages(key, staticPackages) {
+  const c = (config.prod || {})[key] || {};
+  if (c.packages && c.packages.length) return c.packages;
+  loadFftSync();
+  const synced = (fftSync && fftSync.packages && fftSync.packages[key]) || [];
+  if (!FFT_PRODUCTS[key] || !synced.length) return staticPackages;
+  const syncedMap = {};
+  synced.forEach(function (x) { syncedMap[x.name] = x; });
+  const removedNames = {};
+  ((fftSync && (fftSync.gone || fftSync.removed)) || []).forEach(function (x) { if (x.product === key) removedNames[x.name] = true; });
+  const out = [];
+  const used = {};
+  (staticPackages || []).forEach(function (x) {
+    if (removedNames[x.name] && !syncedMap[x.name]) return;
+    if (syncedMap[x.name]) { out.push(syncedMap[x.name]); used[x.name] = true; }
+    else out.push(x);
+  });
+  synced.forEach(function (x) { if (!used[x.name] && !out.some(function (y) { return y.name === x.name; })) out.push(x); });
+  return out;
+}
+function fftSyncStatusView() {
+  loadFftSync();
+  if (!FREFIRETOPUP_API_KEY) return { configured: false, ok: false, error: 'no_api_key', at: 0, added: [], updated: [], removed: [], unavailable: [], counts: {} };
+  if (!fftSync) return { configured: true, ok: false, error: 'not_synced_yet', at: 0, added: [], updated: [], removed: [], unavailable: [], counts: {} };
+  const counts = {};
+  Object.keys(fftSync.packages || {}).forEach(function (k) { counts[k] = (fftSync.packages[k] || []).length; });
+  return {
+    configured: true, ok: !!fftSync.ok, error: fftSync.error || '', at: fftSync.at || 0,
+    added: fftSync.added || [], updated: fftSync.updated || [],
+    removed: fftSync.removed || [], unavailable: fftSync.unavailable || [], counts: counts
+  };
+}
+
 // ===== Admin দিয়ে বদলানো যায় এমন পেমেন্ট মাধ্যম =====
 // Add Money পেজে আলাদা মাধ্যমের কার্ড দেখানো হয় না (AmsYt-এর মতো ডিপোজিট ফ্লো):
 // UddoktaPay মাধ্যম (bKash/Nagad/Rocket/Upay) একসাথে একটাই "UddoktaPay" গেটওয়ে
@@ -849,7 +1038,7 @@ async function uddoktaPost(path, payload, where) {
   try {
     r = await fetch(UDDOKTAPAY_BASE_URL + path, {
       method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(timeoutMs || 30000)
     });
   } catch (e) {
     logUddoktaError(where, 'fetch-error', (e && e.message) || e);
@@ -1000,7 +1189,8 @@ async function initStorage() {
   loadUsers();
   loadPayments();
   loadOrders();
-  if (!USE_GH) { fftResumePolling(); return; }
+  loadFftSync();
+  if (!USE_GH) { fftResumePolling(); fftEnsureSync(); return; }
   if (!GH_REPO) {
     storage.ok = false;
     storage.error = 'repo নাম পাওয়া যায়নি। Render Environment এ FFX-REPO = username/repo দিন';
@@ -1063,9 +1253,19 @@ async function initStorage() {
         loadOrders();
       }
     } catch (e) {}
+    try {
+      const fr = await gh('GET', contentsUrl(GH_DIR + '/fft-sync.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+      if (fr.ok) {
+        const fj = await fr.json();
+        shas[GH_DIR + '/fft-sync.json'] = fj.sha;
+        fs.writeFileSync(FFT_SYNC_FILE, Buffer.from(fj.content, 'base64').toString('utf8'));
+        fftSyncLoaded = false; loadFftSync();
+      }
+    } catch (e) {}
     storage.ok = true;
     storage.error = null;
     fftResumePolling();
+    fftEnsureSync();
   } catch (e) {
     storage.ok = false;
     storage.error = e.message || 'GitHub সংযোগ হয়নি';
@@ -1614,6 +1814,18 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 200, { user: Object.assign({}, sess, { balance: userBalance(u) }) });
     }
 
+    if (req.method === 'GET' && pathname === '/api/fft-packages') {
+      await fftEnsureSync();
+      const products = {};
+      ['uid', 'wm', 'wl', 'lu'].forEach(function (key) {
+        const eff = effectiveProduct(key);
+        products[key] = (eff ? eff.packages : []).map(function (x) {
+          return { name: x.name, label: x.label || x.name, price: Number(x.price) || 0 };
+        });
+      });
+      return sendJson(res, 200, { ok: true, synced: !!(fftSync && fftSync.ok), at: (fftSync && fftSync.at) || 0, products: products });
+    }
+
     if (req.method === 'GET' && pathname === '/api/payment-methods') {
       const list = getPaymentMethods().filter(function (m) { return m.enabled; }).map(function (m) {
         const d = withMethodDisplay(m);
@@ -1694,6 +1906,7 @@ async function handleApi(req, res, pathname) {
       const sess = readUserSession(req);
       if (!sess) return sendJson(res, 401, { error: 'অর্ডার করতে আগে লগইন করুন' });
       const body = await readJson(req, 32 * 1024);
+      if (FFT_PRODUCTS[String(body.product_key || '')]) await fftEnsureSync();
       const eff = effectiveProduct(String(body.product_key || ''));
       if (!eff) return sendJson(res, 400, { error: 'প্রোডাক্ট পাওয়া যায়নি' });
       const pkgName = String(body.package || '').trim();
@@ -1856,6 +2069,11 @@ async function handleApi(req, res, pathname) {
     if (req.method === 'GET' && pathname === '/api/admin/payments') {
       const all = payments.slice().sort(function (a, b) { return b.date - a.date; }).map(publicPayment);
       return sendJson(res, 200, { payments: all });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/fft-sync-status') {
+      await fftEnsureSync();
+      return sendJson(res, 200, { sync: fftSyncStatusView() });
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/orders') {

@@ -395,7 +395,8 @@ var SECTIONS=[
   {id:'users',title:'Users',icon:'user',render:renderUsers},
   {id:'orders',title:'Orders',icon:'okc',render:renderOrders},
   {id:'payments',title:'Payments',icon:'wal',render:renderPayments},
-  {id:'paymethods',title:'Payment Methods',icon:'pen',render:renderPayMethods}
+  {id:'paymethods',title:'Payment Methods',icon:'pen',render:renderPayMethods},
+  {id:'fftsync',title:'Auto Sync',icon:'okc',render:renderFftSync}
 ];
 
 function openMenu(){
@@ -430,6 +431,38 @@ function show(id){
 }
 
 function fmtTs(ts){try{return new Date(ts).toLocaleString('bn-BD',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
+async function renderFftSync(root){
+  var box=document.createElement('div');root.appendChild(box);
+  function listHtml(title,items,fmt,color){
+    if(!items||!items.length)return '';
+    return '<p class="u-note" style="margin:12px 0 6px"><b style="color:'+color+'">'+title+' ('+items.length+')</b></p>'+
+      items.map(function(x){return '<div class="u-row"><span class="u-inf"><b>'+esc(x.name)+'</b><small>'+esc(String(x.product||'').toUpperCase())+'</small></span><span class="rn">'+fmt(x)+'</span></div>'}).join('');
+  }
+  async function load(){
+    if(!document.body.contains(box))return;
+    try{
+      var d=await api('/api/admin/fft-sync-status');
+      var sy=d.sync||{};
+      var head,sub;
+      if(!sy.configured){head='⚠️ অটো-সিঙ্ক বন্ধ';sub='API key বসানো নেই — প্যাকেজ/দাম ম্যানুয়ালই থাকবে।';}
+      else if(sy.ok){head='✅ সিঙ্ক ঠিক আছে';sub='শেষ সিঙ্ক: '+fmtTs(sy.at)+' · প্রতি ১০ মিনিটে নিজে নিজে হালনাগাদ হয়।';}
+      else{head='❌ সিঙ্ক ব্যর্থ';sub='শেষ চেষ্টা: '+fmtTs(sy.at)+' · কারণ: '+esc(sy.error||'unknown')+' — আগের প্যাকেজ/দামই সাইটে আছে।';}
+      var counts=sy.counts||{};
+      var countLine=Object.keys(counts).length?('<p class="u-note" style="margin:8px 0 0">সিঙ্ক হওয়া প্যাকেজ: '+Object.keys(counts).map(function(k){return esc(k.toUpperCase())+' '+counts[k]}).join(' · ')+'</p>'):'';
+      var body=listHtml('🆕 নতুন যোগ হয়েছে',sy.added,function(x){return '৳ '+esc(x.price)},'#15803d')
+        +listHtml('🔄 দাম বদলেছে',sy.updated,function(x){return '৳ '+esc(x.from)+' → ৳ '+esc(x.price)},'#b45309')
+        +listHtml('🗑️ সরানো হয়েছে',sy.removed,function(x){return '৳ '+esc(x.price)},'#b91c1c')
+        +listHtml('⛔ স্টক নেই',sy.unavailable,function(){return 'বন্ধ'},'#b91c1c');
+      if(sy.ok&&!body)body='<p class="u-empty">নতুন কিছু যোগ/বদল হয়নি — সব প্যাকেজ আগের মতোই আছে।</p>';
+      box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('okc')+'</span><div class="sc-t">FreFireTopup Auto Sync<small>প্যাকেজ ও দামের অটো হালনাগাদ</small></div></div><div class="u-list"><div class="u-total">'+head+'</div><p class="u-note" style="margin:0">'+sub+'</p>'+countLine+body+'</div></div>';
+    }catch(e){
+      box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('okc')+'</span><div class="sc-t">FreFireTopup Auto Sync</div></div><div class="u-list"><p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p></div></div>';
+    }
+  }
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('okc')+'</span><div class="sc-t">FreFireTopup Auto Sync<small>প্যাকেজ ও দামের অটো হালনাগাদ</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
+  load();
+  var iv=setInterval(function(){if(!document.body.contains(box)){clearInterval(iv);return}load()},60000);
+}
 async function renderUsers(root){
   var box=document.createElement('div');root.appendChild(box);
   box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('user')+'</span><div class="sc-t">Users<small>Google দিয়ে যারা লগইন করেছে</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
