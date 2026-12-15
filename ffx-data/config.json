@@ -32,9 +32,9 @@
     "cr": "img-cr-1797027983505.png",
     "ad": "img-ad-1797027974082.jpg",
     "ub": "img-ub-1797027962520.png",
+    "us": "img-us-1797161699534.png",
     "pm": "img-pm-1797027935707.jpg",
-    "pop": "img-pop-1797161745560.jpg",
-    "us": "img-us-1797161699534.png"
+    "pop": "img-pop-1797161745560.jpg"
   },
   "prod": {
     "ff": {
@@ -76,12 +76,12 @@
         {
           "label": "WEEKLY",
           "name": "WEEKLY",
-          "price": 168
+          "price": 160
         },
         {
           "label": "MONTHLY",
           "name": "MONTHLY",
-          "price": 820
+          "price": 770
         },
         {
           "label": "25 Diamond",
