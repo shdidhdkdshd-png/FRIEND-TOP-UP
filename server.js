@@ -1236,7 +1236,7 @@ async function uddoktaPost(path, payload, where) {
   try {
     r = await fetch(UDDOKTAPAY_BASE_URL + path, {
       method: 'POST', headers: uddoktaHeaders(), body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs || 30000)
+      signal: AbortSignal.timeout(30000)
     });
   } catch (e) {
     logUddoktaError(where, 'fetch-error', (e && e.message) || e);
