@@ -18,7 +18,7 @@
           "value": "2495565121"
         }
       ],
-      "status": "PROCESSING",
+      "status": "COMPLETED",
       "invoice_id": "NZmBcTqPSqVuO0TEjo1lx4rAtXYGNJT6HCXgODhU",
       "transaction_id": "76IHHXKU",
       "refunded": false,
@@ -30,16 +30,21 @@
         {
           "status": "paid",
           "at": 1797765457244
+        },
+        {
+          "status": "completed",
+          "at": 1797765489623
         }
       ],
       "created_at": 1797764615881,
-      "updated_at": 1797765474516,
+      "updated_at": 1797765489623,
       "paid_at": 1797765457244,
-      "completed_at": 0,
+      "completed_at": 1797765489623,
       "fft_price": 153,
       "auto_supplier": "FreFireTopup",
       "fft_order_no": "FFT-261220-0022",
-      "fft_status": "processing"
+      "fft_status": "completed",
+      "auto_note": ""
     },
     {
       "id": "ORD-444714",
