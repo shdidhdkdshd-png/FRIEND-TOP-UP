@@ -1,11 +1,63 @@
 {
-  "at": 1797765458491,
+  "at": 1797766117111,
   "ok": true,
   "error": "",
   "added": [],
   "updated": [],
-  "removed": [],
-  "gone": [],
+  "removed": [
+    {
+      "product": "wm",
+      "name": "2X WEEKLY",
+      "price": 330
+    },
+    {
+      "product": "wm",
+      "name": "3X WEEKLY",
+      "price": 495
+    },
+    {
+      "product": "wm",
+      "name": "4X WEEKLY",
+      "price": 645
+    },
+    {
+      "product": "wm",
+      "name": "5X WEEKLY",
+      "price": 806
+    },
+    {
+      "product": "wm",
+      "name": "2X MONTHLY",
+      "price": 1600
+    }
+  ],
+  "gone": [
+    {
+      "product": "wm",
+      "name": "2X WEEKLY",
+      "price": 330
+    },
+    {
+      "product": "wm",
+      "name": "3X WEEKLY",
+      "price": 495
+    },
+    {
+      "product": "wm",
+      "name": "4X WEEKLY",
+      "price": 645
+    },
+    {
+      "product": "wm",
+      "name": "5X WEEKLY",
+      "price": 806
+    },
+    {
+      "product": "wm",
+      "name": "2X MONTHLY",
+      "price": 1600
+    }
+  ],
   "unavailable": [],
   "packages": {
     "uid": [
@@ -112,34 +164,9 @@
         "price": 800
       },
       {
-        "name": "2X WEEKLY",
-        "label": "2X WEEKLY",
-        "price": 330
-      },
-      {
         "name": "1X WEEKLY+1X MONTHLY",
         "label": "1X WEEKLY+1X MONTHLY",
         "price": 965
-      },
-      {
-        "name": "3X WEEKLY",
-        "label": "3X WEEKLY",
-        "price": 495
-      },
-      {
-        "name": "4X WEEKLY",
-        "label": "4X WEEKLY",
-        "price": 645
-      },
-      {
-        "name": "5X WEEKLY",
-        "label": "5X WEEKLY",
-        "price": 806
-      },
-      {
-        "name": "2X MONTHLY",
-        "label": "2X MONTHLY",
-        "price": 1600
       }
     ],
     "wl": [
