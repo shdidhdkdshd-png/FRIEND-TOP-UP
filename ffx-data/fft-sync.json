@@ -1,36 +1,10 @@
 {
-  "at": 1797766117111,
+  "at": 1797768466330,
   "ok": true,
   "error": "",
   "added": [],
   "updated": [],
-  "removed": [
-    {
-      "product": "wm",
-      "name": "2X WEEKLY",
-      "price": 330
-    },
-    {
-      "product": "wm",
-      "name": "3X WEEKLY",
-      "price": 495
-    },
-    {
-      "product": "wm",
-      "name": "4X WEEKLY",
-      "price": 645
-    },
-    {
-      "product": "wm",
-      "name": "5X WEEKLY",
-      "price": 806
-    },
-    {
-      "product": "wm",
-      "name": "2X MONTHLY",
-      "price": 1600
-    }
-  ],
+  "removed": [],
   "gone": [
     {
       "product": "wm",
