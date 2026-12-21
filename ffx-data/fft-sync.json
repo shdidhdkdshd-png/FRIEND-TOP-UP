@@ -1,39 +1,9 @@
 {
-  "at": 1797854870242,
+  "at": 1797855505272,
   "ok": true,
   "error": "",
-  "added": [
-    {
-      "product": "wm",
-      "name": "4X WEEKLY",
-      "price": 652
-    },
-    {
-      "product": "wm",
-      "name": "5X WEEKLY",
-      "price": 817
-    }
-  ],
-  "updated": [
-    {
-      "product": "uid",
-      "name": "505 Diamond",
-      "price": 346,
-      "from": 343
-    },
-    {
-      "product": "uid",
-      "name": "1090 Diamond",
-      "price": 737,
-      "from": 732
-    },
-    {
-      "product": "uid",
-      "name": "4010 Diamond",
-      "price": 2619,
-      "from": 2603
-    }
-  ],
+  "added": [],
+  "updated": [],
   "removed": [],
   "gone": [],
   "unavailable": [],
