@@ -1,37 +1,41 @@
 {
-  "at": 1797853511815,
+  "at": 1797854870242,
   "ok": true,
   "error": "",
-  "added": [],
-  "updated": [],
-  "removed": [],
-  "gone": [
-    {
-      "product": "wm",
-      "name": "2X WEEKLY",
-      "price": 330
-    },
-    {
-      "product": "wm",
-      "name": "3X WEEKLY",
-      "price": 495
-    },
+  "added": [
     {
       "product": "wm",
       "name": "4X WEEKLY",
-      "price": 645
+      "price": 652
     },
     {
       "product": "wm",
       "name": "5X WEEKLY",
-      "price": 806
-    },
-    {
-      "product": "wm",
-      "name": "2X MONTHLY",
-      "price": 1600
+      "price": 817
     }
   ],
+  "updated": [
+    {
+      "product": "uid",
+      "name": "505 Diamond",
+      "price": 346,
+      "from": 343
+    },
+    {
+      "product": "uid",
+      "name": "1090 Diamond",
+      "price": 737,
+      "from": 732
+    },
+    {
+      "product": "uid",
+      "name": "4010 Diamond",
+      "price": 2619,
+      "from": 2603
+    }
+  ],
+  "removed": [],
+  "gone": [],
   "unavailable": [],
   "packages": {
     "uid": [
@@ -73,7 +77,7 @@
       {
         "name": "505 Diamond",
         "label": "505 Diamond",
-        "price": 343
+        "price": 346
       },
       {
         "name": "610 Diamond",
@@ -88,7 +92,7 @@
       {
         "name": "1090 Diamond",
         "label": "1090 Diamond",
-        "price": 732
+        "price": 737
       },
       {
         "name": "1240 Diamond",
@@ -103,7 +107,7 @@
       {
         "name": "4010 Diamond",
         "label": "4010 Diamond",
-        "price": 2603
+        "price": 2619
       },
       {
         "name": "5060 Diamond",
@@ -138,9 +142,34 @@
         "price": 800
       },
       {
+        "name": "2X WEEKLY",
+        "label": "2X WEEKLY",
+        "price": 330
+      },
+      {
+        "name": "3X WEEKLY",
+        "label": "3X WEEKLY",
+        "price": 495
+      },
+      {
         "name": "1X WEEKLY+1X MONTHLY",
         "label": "1X WEEKLY+1X MONTHLY",
         "price": 965
+      },
+      {
+        "name": "4X WEEKLY",
+        "label": "4X WEEKLY",
+        "price": 652
+      },
+      {
+        "name": "5X WEEKLY",
+        "label": "5X WEEKLY",
+        "price": 817
+      },
+      {
+        "name": "2X MONTHLY",
+        "label": "2X MONTHLY",
+        "price": 1600
       }
     ],
     "wl": [
