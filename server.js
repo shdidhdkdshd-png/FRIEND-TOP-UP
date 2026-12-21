@@ -30,6 +30,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const SESSION_MS = 12 * 60 * 60 * 1000;
+const GOOGLE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 
 const MIME_TYPES = {
@@ -1917,9 +1918,9 @@ setInterval(function () {
   fails.forEach(function (v, k) { if (now - v.first > LOCK_MS) fails.delete(k); });
 }, 5 * 60 * 1000).unref();
 
-function sendJson(res, code, obj) {
+function sendJson(res, code, obj, extraHeaders) {
   let body = Buffer.from(JSON.stringify(obj), 'utf8');
-  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' };
+  const headers = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' }, extraHeaders || {});
   if (body.length > 1024) {
     const enc = pickEncoding(res.req);
     const c = enc && compressBuf(body, enc, 5);
@@ -2015,7 +2016,12 @@ async function handleApi(req, res, pathname) {
       const sess = readUserSession(req);
       if (!sess) return sendJson(res, 200, { user: null });
       const u = findUserBySub(sess.sub);
-      return sendJson(res, 200, { user: Object.assign({}, sess, { balance: userBalance(u) }) });
+      const headers = {};
+      if (!String(sess.sub).startsWith('pw:')) {
+        const refreshed = makeUserSession(sess, GOOGLE_SESSION_MS);
+        headers['Set-Cookie'] = userCookie(req, refreshed.sess, refreshed.maxAge);
+      }
+      return sendJson(res, 200, { user: Object.assign({}, sess, { balance: userBalance(u) }) }, headers);
     }
 
     if (req.method === 'GET' && pathname === '/api/fft-packages') {
@@ -2545,7 +2551,7 @@ async function handleGoogleCallback(req, res) {
     const info = await httpsGetJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(tok.id_token));
     if (!info || info.aud !== GOOGLE_CLIENT_ID || !info.sub || (info.exp && Number(info.exp) * 1000 < Date.now())) { res.writeHead(302, { Location: '/#login' }); return res.end(); }
     recordUser(info);
-    const s = makeUserSession({ sub: info.sub, name: info.name, email: info.email, picture: info.picture });
+    const s = makeUserSession({ sub: info.sub, name: info.name, email: info.email, picture: info.picture }, GOOGLE_SESSION_MS);
     res.writeHead(302, { Location: '/#account', 'Set-Cookie': userCookie(req, s.sess, s.maxAge) });
     return res.end();
   } catch (e) {
