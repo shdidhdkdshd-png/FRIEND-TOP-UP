@@ -2,8 +2,8 @@
   "telegramUserId": "",
   "telegramChatId": "",
   "whatsappNumber": "",
-  "pairHash": "",
-  "pairExpires": 0,
+  "pairHash": "48642bca9e8a10bfc671c1ecfbcb6f6f24c6d2146112ce280f4103084aeb926d",
+  "pairExpires": 1797972946660,
   "pairAttempts": 0,
   "alerts": {
     "new_order": true,
