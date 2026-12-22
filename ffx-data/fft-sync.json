@@ -1,5 +1,5 @@
 {
-  "at": 1797966639373,
+  "at": 1797969645907,
   "ok": true,
   "error": "",
   "added": [],
@@ -117,14 +117,14 @@
         "price": 330
       },
       {
-        "name": "3X WEEKLY",
-        "label": "3X WEEKLY",
-        "price": 495
-      },
-      {
         "name": "1X WEEKLY+1X MONTHLY",
         "label": "1X WEEKLY+1X MONTHLY",
         "price": 965
+      },
+      {
+        "name": "3X WEEKLY",
+        "label": "3X WEEKLY",
+        "price": 495
       },
       {
         "name": "4X WEEKLY",
