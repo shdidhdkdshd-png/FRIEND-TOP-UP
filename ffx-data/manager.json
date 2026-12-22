@@ -17,6 +17,13 @@
   "dailyTime": "21:00",
   "audit": [
     {
+      "at": 1797972495094,
+      "channel": "telegram",
+      "who": "8313114922",
+      "action": "pair",
+      "detail": "telegram"
+    },
+    {
       "at": 1797972038327,
       "channel": "admin",
       "who": "admin",
