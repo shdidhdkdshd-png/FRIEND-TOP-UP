@@ -51,6 +51,43 @@ const mgrSessions = new Map();
 const mgrConfirms = new Map();
 const mgrWaOptions = new Map();
 
+// ===== Speed: keep-alive API client (Telegram/WhatsApp/GitHub) =====
+// Node fetch-এর default keep-alive খুব ছোট; কয়েক সেকেন্ড পরপর command এলে
+// প্রতিবার নতুন TLS handshake লাগতো। এই agent connection ধরে রাখে।
+const apiHttpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 30000, maxSockets: 8, timeout: 60000 });
+const apiHttpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 30000, maxSockets: 8, timeout: 60000 });
+function apiRequest(urlStr, opt) {
+  opt = opt || {};
+  return new Promise(function (resolve, reject) {
+    let u;
+    try { u = new URL(urlStr); } catch (e) { return reject(e); }
+    const lib = u.protocol === 'http:' ? http : https;
+    const body = opt.body == null ? null : (Buffer.isBuffer(opt.body) ? opt.body : Buffer.from(String(opt.body)));
+    const headers = Object.assign({}, opt.headers || {});
+    if (body && headers['Content-Length'] == null && headers['content-length'] == null) headers['Content-Length'] = body.length;
+    const req = lib.request({
+      protocol: u.protocol, hostname: u.hostname, port: u.port || undefined,
+      path: u.pathname + u.search, method: opt.method || 'GET', headers: headers,
+      agent: u.protocol === 'http:' ? apiHttpAgent : apiHttpsAgent
+    }, function (res) {
+      const chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('end', function () {
+        const buf = Buffer.concat(chunks);
+        resolve({
+          status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, buf: buf,
+          json: function () { return Promise.resolve().then(function () { return JSON.parse(buf.toString('utf8')); }); },
+          arrayBuffer: function () { return Promise.resolve(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)); }
+        });
+      });
+    });
+    req.setTimeout(opt.timeoutMs || 20000, function () { req.destroy(new Error('api timeout')); });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -378,12 +415,12 @@ function recordUser(info) {
   }
   saveUsersLocal();
   if (USE_GH && storage.ok) {
-    enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
+    enqueueCoalesced('users.json', function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
   }
 }
 function saveUsersRemote() {
   if (USE_GH && storage.ok) {
-    enqueue(function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
+    enqueueCoalesced('users.json', function () { return ghPut(GH_DIR + '/users.json', Buffer.from(JSON.stringify({ users: users }, null, 2)), 'Update users'); }).catch(function () {});
   }
 }
 
@@ -406,7 +443,7 @@ function savePaymentsLocal() {
 }
 function savePaymentsRemote() {
   if (USE_GH && storage.ok) {
-    enqueue(function () { return ghPut(GH_DIR + '/payments.json', Buffer.from(JSON.stringify({ payments: payments }, null, 2)), 'Update payments'); }).catch(function () {});
+    enqueueCoalesced('payments.json', function () { return ghPut(GH_DIR + '/payments.json', Buffer.from(JSON.stringify({ payments: payments }, null, 2)), 'Update payments'); }).catch(function () {});
   }
 }
 function savePayments() { savePaymentsLocal(); savePaymentsRemote(); }
@@ -454,7 +491,7 @@ function saveOrdersLocal() {
 }
 function saveOrdersRemote() {
   if (USE_GH && storage.ok) {
-    enqueue(function () { return ghPut(GH_DIR + '/orders.json', Buffer.from(JSON.stringify({ orders: orders }, null, 2)), 'Update orders'); }).catch(function () {});
+    enqueueCoalesced('orders.json', function () { return ghPut(GH_DIR + '/orders.json', Buffer.from(JSON.stringify({ orders: orders }, null, 2)), 'Update orders'); }).catch(function () {});
   }
 }
 function saveOrders() { saveOrdersLocal(); saveOrdersRemote(); }
@@ -1060,7 +1097,7 @@ function saveFftSync() {
     fs.renameSync(FFT_SYNC_FILE + '.tmp', FFT_SYNC_FILE);
   } catch (e) {}
   if (USE_GH && typeof storage !== 'undefined' && storage.ok) {
-    enqueue(function () { return ghPut(GH_DIR + '/fft-sync.json', Buffer.from(JSON.stringify(fftSync, null, 2)), 'Update FreFireTopup sync status'); }).catch(function () {});
+    enqueueCoalesced('fft-sync.json', function () { return ghPut(GH_DIR + '/fft-sync.json', Buffer.from(JSON.stringify(fftSync, null, 2)), 'Update FreFireTopup sync status'); }).catch(function () {});
   }
 }
 function fftSitePrice(apiPrice, name, staticPrice) {
@@ -1379,6 +1416,23 @@ const storage = { mode: USE_GH ? 'github' : 'local', ok: !USE_GH, error: null, r
 const shas = {};
 let chain = Promise.resolve();
 function enqueue(fn) { const run = chain.then(fn); chain = run.catch(function () {}); return run; }
+// Speed: একই ledger-এর পুরনো snapshot put queue-তে জমে থাকলে শুধু সর্বশেষটাই
+// পাঠানো হয় — নইলে confirm/commit ওই পুরনো put গুলোর পেছনে আটকে থাকতো।
+// fn run হওয়ার সময়ের state পড়ে, তাই data হারায় না; fail হলে log হয়।
+const coalescedPending = new Map();
+function enqueueCoalesced(key, fn) {
+  let entry = coalescedPending.get(key);
+  if (entry && !entry.started) { entry.fn = fn; return entry.promise; }
+  entry = { fn: fn, started: false, promise: null };
+  entry.promise = enqueue(function () {
+    entry.started = true;
+    if (coalescedPending.get(key) === entry) coalescedPending.delete(key);
+    return entry.fn();
+  });
+  coalescedPending.set(key, entry);
+  entry.promise.catch(function (e) { console.log('[storage] ' + key + ' sync failed: ' + ((e && e.message) || e)); });
+  return entry.promise;
+}
 
 function encPath(p) { return p.split('/').map(encodeURIComponent).join('/'); }
 function contentsUrl(p) { return '/repos/' + GH_REPO + '/contents/' + encPath(p); }
@@ -1392,7 +1446,7 @@ async function gh(method, urlPath, body, accept) {
   };
   if (body) headers['Content-Type'] = 'application/json';
   try {
-    return await fetch(GH_API + urlPath, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+    return await apiRequest(GH_API + urlPath, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined, timeoutMs: 20000 });
   } catch (e) {
     throw new Error('GitHub এর সাথে যোগাযোগ করা যাচ্ছে না, একটু পরে আবার চেষ্টা করুন');
   }
@@ -1475,11 +1529,12 @@ async function initStorage() {
       const remote = JSON.parse(Buffer.from(j.content, 'base64').toString('utf8'));
       fs.mkdirSync(UPLOAD_DIR, { recursive: true });
       const remoteFiles = uploadedFiles(remote);
-      for (const n of remoteFiles) {
+      // Speed: wake-up-এ file গুলো পরপর না এনে একসাথে আনা হয়
+      await Promise.all(remoteFiles.map(async function (n) {
         if (typeof n === 'string' && SAFE_FILE.test(n) && !fs.existsSync(path.join(UPLOAD_DIR, n))) {
           fs.writeFileSync(path.join(UPLOAD_DIR, n), await ghDownload(GH_DIR + '/uploads/' + n));
         }
-      }
+      }));
       writeLocalConfig(remote);
       loadLocal();
     } else if (r.status === 404) {
@@ -1496,51 +1551,55 @@ async function initStorage() {
     } else {
       throw ghErr(r.status);
     }
-    try {
-      const ur = await gh('GET', contentsUrl(GH_DIR + '/users.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
-      if (ur.ok) {
-        const uj = await ur.json();
-        shas[GH_DIR + '/users.json'] = uj.sha;
-        fs.writeFileSync(USERS_FILE, Buffer.from(uj.content, 'base64').toString('utf8'));
-        loadUsers();
-      }
-    } catch (e) {}
-    try {
-      const pr = await gh('GET', contentsUrl(GH_DIR + '/payments.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
-      if (pr.ok) {
-        const pj = await pr.json();
-        shas[GH_DIR + '/payments.json'] = pj.sha;
-        fs.writeFileSync(PAYMENTS_FILE, Buffer.from(pj.content, 'base64').toString('utf8'));
-        loadPayments();
-      }
-    } catch (e) {}
-    try {
-      const orr = await gh('GET', contentsUrl(GH_DIR + '/orders.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
-      if (orr.ok) {
-        const oj = await orr.json();
-        shas[GH_DIR + '/orders.json'] = oj.sha;
-        fs.writeFileSync(ORDERS_FILE, Buffer.from(oj.content, 'base64').toString('utf8'));
-        loadOrders();
-      }
-    } catch (e) {}
-    try {
-      const mr = await gh('GET', contentsUrl(GH_DIR + '/manager.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
-      if (mr.ok) {
-        const mj = await mr.json();
-        shas[GH_DIR + '/manager.json'] = mj.sha;
-        fs.writeFileSync(MANAGER_FILE, Buffer.from(mj.content, 'base64').toString('utf8'));
-        loadManager();
-      }
-    } catch (e) {}
-    try {
-      const fr = await gh('GET', contentsUrl(GH_DIR + '/fft-sync.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
-      if (fr.ok) {
-        const fj = await fr.json();
-        shas[GH_DIR + '/fft-sync.json'] = fj.sha;
-        fs.writeFileSync(FFT_SYNC_FILE, Buffer.from(fj.content, 'base64').toString('utf8'));
-        fftSyncLoaded = false; loadFftSync();
-      }
-    } catch (e) {}
+    // Speed: ledger গুলো পরপর না এনে একসাথে — নইলে ঘুম থেকে ওঠার পর
+    // প্রথম bot command/site request এই serial GitHub fetch গুলোর জন্য আটকে থাকতো।
+    await Promise.all([
+      (async function () { try {
+        const ur = await gh('GET', contentsUrl(GH_DIR + '/users.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+        if (ur.ok) {
+          const uj = await ur.json();
+          shas[GH_DIR + '/users.json'] = uj.sha;
+          fs.writeFileSync(USERS_FILE, Buffer.from(uj.content, 'base64').toString('utf8'));
+          loadUsers();
+        }
+      } catch (e) {} })(),
+      (async function () { try {
+        const pr = await gh('GET', contentsUrl(GH_DIR + '/payments.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+        if (pr.ok) {
+          const pj = await pr.json();
+          shas[GH_DIR + '/payments.json'] = pj.sha;
+          fs.writeFileSync(PAYMENTS_FILE, Buffer.from(pj.content, 'base64').toString('utf8'));
+          loadPayments();
+        }
+      } catch (e) {} })(),
+      (async function () { try {
+        const orr = await gh('GET', contentsUrl(GH_DIR + '/orders.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+        if (orr.ok) {
+          const oj = await orr.json();
+          shas[GH_DIR + '/orders.json'] = oj.sha;
+          fs.writeFileSync(ORDERS_FILE, Buffer.from(oj.content, 'base64').toString('utf8'));
+          loadOrders();
+        }
+      } catch (e) {} })(),
+      (async function () { try {
+        const mr = await gh('GET', contentsUrl(GH_DIR + '/manager.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+        if (mr.ok) {
+          const mj = await mr.json();
+          shas[GH_DIR + '/manager.json'] = mj.sha;
+          fs.writeFileSync(MANAGER_FILE, Buffer.from(mj.content, 'base64').toString('utf8'));
+          loadManager();
+        }
+      } catch (e) {} })(),
+      (async function () { try {
+        const fr = await gh('GET', contentsUrl(GH_DIR + '/fft-sync.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+        if (fr.ok) {
+          const fj = await fr.json();
+          shas[GH_DIR + '/fft-sync.json'] = fj.sha;
+          fs.writeFileSync(FFT_SYNC_FILE, Buffer.from(fj.content, 'base64').toString('utf8'));
+          fftSyncLoaded = false; loadFftSync();
+        }
+      } catch (e) {} })()
+    ]);
     storage.ok = true;
     storage.error = null;
     fftResumePolling();
@@ -2138,10 +2197,12 @@ function saveManager() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(MANAGER_FILE + '.tmp', JSON.stringify(manager, null, 2));
     fs.renameSync(MANAGER_FILE + '.tmp', MANAGER_FILE);
-  } catch (e) {}
+  } catch (e) { console.log('[storage] manager local save failed: ' + ((e && e.message) || e)); }
   if (USE_GH && typeof storage !== 'undefined' && storage.ok) {
-    const snapshot = JSON.stringify(manager, null, 2);
-    enqueue(function () { return ghPut(GH_DIR + '/manager.json', Buffer.from(snapshot), 'Update manager bot'); }).catch(function () {});
+    // Audit/alert পরপর save করলেও queue-তে একটাই সর্বশেষ snapshot যাবে (reply আটকাবে না)
+    enqueueCoalesced('manager.json', function () {
+      return ghPut(GH_DIR + '/manager.json', Buffer.from(JSON.stringify(manager, null, 2)), 'Update manager bot');
+    }).catch(function () {});
   }
 }
 function mgrAudit(ctx, action, detail) {
@@ -2180,9 +2241,9 @@ function mgrStatus() {
 
 // ----- পাঠানো (Telegram / WhatsApp Cloud / CallMeBot) -----
 async function mgrFetchJson(url, opt) {
-  const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(20000) }, opt || {}));
+  const r = await apiRequest(url, Object.assign({ timeoutMs: 20000 }, opt || {}));
   let j = null;
-  try { j = await r.json(); } catch (e) {}
+  try { j = JSON.parse(r.buf.toString('utf8')); } catch (e) {}
   if (!r.ok) throw new Error('send failed ' + r.status);
   return j;
 }
@@ -2240,7 +2301,7 @@ async function callMeBotSend(text) {
   if (!CALLMEBOT_PHONE || !CALLMEBOT_APIKEY) return false;
   const u = CALLMEBOT_API_BASE + '/whatsapp.php?phone=' + encodeURIComponent(CALLMEBOT_PHONE) +
     '&text=' + encodeURIComponent(String(text || '').slice(0, 900)) + '&apikey=' + encodeURIComponent(CALLMEBOT_APIKEY);
-  const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
+  const r = await apiRequest(u, { timeoutMs: 20000 });
   if (!r.ok) throw new Error('callmebot ' + r.status);
   return true;
 }
@@ -2276,8 +2337,9 @@ async function mgrReply(ctx, reply) {
 }
 
 // ----- হিসাব / dashboard -----
+const dhakaFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 function dhakaParts(ts) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ts || Date.now()));
+  const parts = dhakaFmt.formatToParts(new Date(ts || Date.now()));
   const o = {};
   parts.forEach(function (p) { o[p.type] = p.value; });
   return o;
@@ -2359,8 +2421,10 @@ function mgrWeekText() {
   if (s.top.length) t += '\nবেশি চলেছে:\n' + s.top.map(function (x, i) { return (i + 1) + '. ' + x.name + ' — ' + x.count + 'টা · ৳' + x.taka; }).join('\n');
   return t;
 }
+let mgrMenuCache = null;
 function mgrMenu() {
-  return {
+  if (mgrMenuCache) return mgrMenuCache;
+  mgrMenuCache = {
     text: '🤖 Friend Top-Up Manager Bot\nআমি site-এর সব order/payment/product দেখি আর তোমার কথায় control করি।\nনিচে chat-এর তলায় বড় button গুলো সবসময় থাকবে — ওখান থেকে চাপো, অথবা লিখো: আজকের অর্ডার / গতকালের অর্ডার / pending order / product list',
     bottomKeyboard: true,
     buttons: [
@@ -2372,6 +2436,7 @@ function mgrMenu() {
       [{ text: '🔌 Supplier Status', callback_data: 'cmd:supplier' }, { text: '❓ Help', callback_data: 'cmd:help' }]
     ]
   };
+  return mgrMenuCache;
 }
 function mgrHelpText() {
   return '❓ যা যা লিখতে পারো:\n' +
@@ -2390,8 +2455,11 @@ function mgrHelpText() {
     'Telegram-এ নিচের বড় button গুলো সবসময় থাকবে: আজকের অর্ডার, গতকালের অর্ডার, Pending অর্ডার, Product List, নতুন Product, Pending Payment, রিপোর্ট, সাপোর্ট।\n' +
     'Risky কাজের আগে আমি preview দেখিয়ে হ্যাঁ/না button দেবো।';
 }
+let mgrProductsCache = { key: '', list: null };
 function mgrAllProducts() {
   const defs = getDefaults();
+  const cacheKey = cfgVersion + '|' + ((typeof fftSync !== 'undefined' && fftSync && fftSync.at) || 0) + '|' + ((typeof defCache !== 'undefined' && defCache.mtime) || 0);
+  if (mgrProductsCache.list && mgrProductsCache.key === cacheKey) return mgrProductsCache.list;
   const list = PRODUCTS.map(function (p) {
     const c = (config.prod || {})[p.key] || {};
     const d = defs[p.key] || {};
@@ -2401,6 +2469,7 @@ function mgrAllProducts() {
   dynamicProducts().forEach(function (d) {
     list.push({ key: d.key, name: d.name, title: d.title, packages: d.packages, enabled: d.enabled !== false, dynamic: true, hash: d.hash, category: d.category, fieldLabel: d.fieldLabel });
   });
+  mgrProductsCache = { key: cacheKey, list: list };
   return list;
 }
 function mgrFindProduct(q) {
@@ -2431,9 +2500,10 @@ function mgrSuggestText() {
   const known = ['Mobile Legends', 'Roblox', 'Blood Strike', 'Honor of Kings', 'Genshin Impact', 'Valorant',
     'TikTok Followers', 'TikTok Likes', 'Facebook Stars', 'Netflix', 'Spotify', 'Discord Nitro', 'Telegram Premium',
     'Google Play', 'Steam Wallet', 'PlayStation', 'Xbox', 'Razer Gold', 'Bigo Live', 'Likee', 'Free Fire Evo Access'];
-  const have = mgrAllProducts().map(function (p) { return (p.name + ' ' + p.title).toLowerCase(); }).join(' | ');
+  const allP = mgrAllProducts();
+  const have = allP.map(function (p) { return (p.name + ' ' + p.title).toLowerCase(); }).join(' | ');
   const missing = known.filter(function (n) { return have.indexOf(n.toLowerCase()) === -1; });
-  const off = mgrAllProducts().filter(function (p) { return !p.enabled; });
+  const off = allP.filter(function (p) { return !p.enabled; });
   const lines = ['💡 Product suggestions (শুধু পরামর্শ — নিজে add/price বসাবো না)'];
   if (missing.length) lines.push('\nSite-এ নেই, add করা যেতে পারে:\n' + missing.slice(0, 12).map(function (n) { return '• ' + n; }).join('\n'));
   if (off.length) lines.push('\nবন্ধ আছে:\n' + off.map(function (p) { return '• ' + p.name + ' (' + p.key + ')'; }).join('\n'));
@@ -2797,8 +2867,21 @@ async function mgrCommand(ctx, rawText, photo, callbackData) {
       mgrAudit(ctx, 'confirm_cancel', rec.action);
       return { text: 'বাতিল হয়েছে, কিছু বদলাইনি।', bottomKeyboard: true };
     }
-    // Confirm message-এ inline button ছিল; কাজ শেষের message-এ নিচের স্থায়ী keyboard আবার পাঠাও
-    const done = await mgrExecuteConfirm(ctx, rec);
+    // Confirm message-এ inline button ছিল; কাজ শেষের message-এ নিচের স্থায়ী keyboard আবার পাঠাও।
+    // Speed: GitHub commit ধীর হলে ১.৫ সেকেন্ড পর একটা wait message যায়, তারপর final result।
+    let execDone = false;
+    const execP = mgrExecuteConfirm(ctx, rec).then(function (r) { execDone = true; return r; },
+      function (e) { execDone = true; throw e; });
+    const slowTimer = setTimeout(function () {
+      if (execDone) return;
+      const p = ctx.channel === 'telegram'
+        ? tgSend(ctx.chatId, '⏳ একটু wait করো, কাজটা করতেছি…', null, true)
+        : waSend(ctx.userId, '⏳ একটু wait করো, কাজটা করতেছি…');
+      Promise.resolve(p).catch(function () {});
+    }, 1500);
+    if (slowTimer.unref) slowTimer.unref();
+    let done;
+    try { done = await execP; } finally { clearTimeout(slowTimer); }
     return typeof done === 'string' ? { text: done, bottomKeyboard: true } : done;
   }
   // নিচের স্থায়ী button চাপলে button-এর লেখাটাই message হয়ে আসে — হুবহু মিলিয়ে route করো।
@@ -3053,7 +3136,7 @@ async function handleManagerTelegram(req, res) {
     if (body.callback_query) {
       const cq = body.callback_query;
       const ctx = { channel: 'telegram', userId: String(cq.from && cq.from.id || ''), chatId: String(cq.message && cq.message.chat && cq.message.chat.id || cq.from.id) };
-      await tgAnswerCallback(cq.id, '');
+      tgAnswerCallback(cq.id, '').catch(function () {}); // Speed: ack-এর জন্য reply আটকে থাকে না
       let reply;
       try { reply = await mgrCommand(ctx, '', null, String(cq.data || '')); }
       catch (e) { reply = '⚠️ ' + ((e && e.message) || 'কিছু একটা সমস্যা হয়েছে'); }
