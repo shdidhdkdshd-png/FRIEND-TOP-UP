@@ -1,0 +1,24 @@
+{
+  "telegramUserId": "",
+  "telegramChatId": "",
+  "whatsappNumber": "",
+  "pairHash": "",
+  "pairExpires": 0,
+  "pairAttempts": 0,
+  "alerts": {
+    "new_order": true,
+    "order_completed": true,
+    "auto_failed": true,
+    "payment_pending": true,
+    "stuck": true,
+    "health": true,
+    "daily": true
+  },
+  "dailyTime": "21:00",
+  "audit": [],
+  "alerted": {
+    "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1797970560568
+  },
+  "lastDaily": "",
+  "lastHealthAt": 1797970560567
+}
