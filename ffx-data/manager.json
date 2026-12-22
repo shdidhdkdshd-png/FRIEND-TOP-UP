@@ -15,10 +15,18 @@
     "daily": true
   },
   "dailyTime": "21:00",
-  "audit": [],
+  "audit": [
+    {
+      "at": 1797972038327,
+      "channel": "admin",
+      "who": "admin",
+      "action": "set_webhook",
+      "detail": "telegram"
+    }
+  ],
   "alerted": {
     "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1797970560568
   },
   "lastDaily": "",
-  "lastHealthAt": 1797970560567
+  "lastHealthAt": 1797971914345
 }
