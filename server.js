@@ -2186,10 +2186,26 @@ async function mgrFetchJson(url, opt) {
   if (!r.ok) throw new Error('send failed ' + r.status);
   return j;
 }
-async function tgSend(chatId, text, buttons) {
+// Screenshot-এর মতো chat-এর নিচে স্থায়ী বড় রঙিন button (ReplyKeyboardMarkup)
+function mgrBottomKeyboard() {
+  return {
+    keyboard: [
+      [{ text: '📊 আজকের অর্ডার', style: 'primary' }, { text: '🕐 গতকালের অর্ডার', style: 'primary' }],
+      [{ text: '🛒 Pending অর্ডার', style: 'danger' }, { text: '📦 Product List', style: 'primary' }],
+      [{ text: '➕ নতুন Product', style: 'success' }, { text: '💳 Pending Payment', style: 'primary' }],
+      [{ text: '📈 রিপোর্ট', style: 'primary' }, { text: '🆘 সাপোর্ট', style: 'success' }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+    input_field_placeholder: 'Button চাপো, অথবা লিখো…'
+  };
+}
+async function tgSend(chatId, text, buttons, bottomKeyboard) {
   if (!TELEGRAM_BOT_TOKEN || !chatId) return false;
   const body = { chat_id: chatId, text: String(text || '').slice(0, 4000) };
+  // এক message-এ একটাই reply_markup: confirm/action-এ inline, menu/dashboard-এ নিচের স্থায়ী keyboard
   if (buttons && buttons.length) body.reply_markup = { inline_keyboard: buttons };
+  else if (bottomKeyboard) body.reply_markup = mgrBottomKeyboard();
   await mgrFetchJson(TELEGRAM_API_BASE + '/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });
@@ -2252,7 +2268,10 @@ async function mgrReply(ctx, reply) {
   if (!reply) return;
   const text = typeof reply === 'string' ? reply : reply.text;
   const buttons = typeof reply === 'string' ? null : reply.buttons;
-  if (ctx.channel === 'telegram') await tgSend(ctx.chatId, text, buttons);
+  const bottomKeyboard = typeof reply === 'string' ? false : !!reply.bottomKeyboard;
+  // Telegram-এ bottomKeyboard থাকলে inline menu-র বদলে নিচের স্থায়ী keyboard যায়;
+  // WhatsApp-এ আগের মতোই numbered options (buttons) যায়।
+  if (ctx.channel === 'telegram') await tgSend(ctx.chatId, text, bottomKeyboard ? null : buttons, bottomKeyboard);
   else if (ctx.channel === 'whatsapp') await waSend(ctx.userId, text, buttons);
 }
 
@@ -2318,12 +2337,36 @@ function mgrDashboardText() {
   if (stuck.length) t += '\n\nআটকে থাকা:\n' + stuck.slice(0, 5).map(mgrOrderLine).join('\n');
   return t;
 }
+function mgrDayText(dayOffset) {
+  const start = dhakaDayStart() + dayOffset * 24 * 60 * 60 * 1000;
+  const s = mgrStats(start, start + 24 * 60 * 60 * 1000);
+  const p = dhakaParts(start + 12 * 60 * 60 * 1000);
+  const date = p.day + '-' + p.month + '-' + p.year;
+  const label = dayOffset === -1 ? 'গতকালের অর্ডার' : 'আজকের অর্ডার';
+  let t = (dayOffset === -1 ? '🕐 ' : '📊 ') + label + ' (' + date + ')\n\n' +
+    'মোট: ' + s.total + ' order · বিক্রি ৳' + s.sales + '\n' +
+    '✅ Completed ' + s.completed + ' · ⏳ Processing ' + s.processing + ' · 💳 Payment বাকি ' + s.awaiting + ' · ❌ Rejected ' + s.rejected + '\n';
+  if (s.top.length) t += '\nবেশি চলেছে:\n' + s.top.map(function (x, i) { return (i + 1) + '. ' + x.name + ' — ' + x.count + 'টা · ৳' + x.taka; }).join('\n');
+  else t += '\nওই দিনে কোনো paid order ছিল না।';
+  return t;
+}
+function mgrWeekText() {
+  const start = dhakaDayStart();
+  const s = mgrStats(start - 6 * 24 * 60 * 60 * 1000, start + 24 * 60 * 60 * 1000);
+  let t = '📈 ৭ দিনের হিসাব\n\n' +
+    'মোট: ' + s.total + ' order · বিক্রি ৳' + s.sales + '\n' +
+    '✅ Completed ' + s.completed + ' · ⏳ Processing ' + s.processing + ' · 💳 Payment বাকি ' + s.awaiting + ' · ❌ Rejected ' + s.rejected + '\n';
+  if (s.top.length) t += '\nবেশি চলেছে:\n' + s.top.map(function (x, i) { return (i + 1) + '. ' + x.name + ' — ' + x.count + 'টা · ৳' + x.taka; }).join('\n');
+  return t;
+}
 function mgrMenu() {
   return {
-    text: '🤖 Friend Top-Up Manager Bot\nআমি site-এর সব order/payment/product দেখি আর তোমার কথায় control করি।\nনিচের button চাপো, অথবা লিখো: আজকের অর্ডার / pending order / product list',
+    text: '🤖 Friend Top-Up Manager Bot\nআমি site-এর সব order/payment/product দেখি আর তোমার কথায় control করি।\nনিচে chat-এর তলায় বড় button গুলো সবসময় থাকবে — ওখান থেকে চাপো, অথবা লিখো: আজকের অর্ডার / গতকালের অর্ডার / pending order / product list',
+    bottomKeyboard: true,
     buttons: [
-      [{ text: '📊 Dashboard', callback_data: 'cmd:dashboard' }, { text: '🛒 Pending Orders', callback_data: 'cmd:pending' }],
-      [{ text: '💳 Pending Payments', callback_data: 'cmd:payments' }, { text: '📦 Products', callback_data: 'cmd:products' }],
+      [{ text: '📊 আজকের অর্ডার', callback_data: 'cmd:today' }, { text: '🕐 গতকালের অর্ডার', callback_data: 'cmd:yesterday' }],
+      [{ text: '🛒 Pending অর্ডার', callback_data: 'cmd:pending' }, { text: '📦 Product List', callback_data: 'cmd:products' }],
+      [{ text: '💳 Pending Payment', callback_data: 'cmd:payments' }, { text: '📈 ৭ দিনের হিসাব', callback_data: 'cmd:week' }],
       [{ text: '➕ Product Add', callback_data: 'cmd:addproduct' }, { text: '💡 Suggestions', callback_data: 'cmd:suggest' }],
       [{ text: '⚙️ Settings', callback_data: 'cmd:settings' }, { text: '👥 Users', callback_data: 'cmd:users' }],
       [{ text: '🔌 Supplier Status', callback_data: 'cmd:supplier' }, { text: '❓ Help', callback_data: 'cmd:help' }]
@@ -2333,6 +2376,8 @@ function mgrMenu() {
 function mgrHelpText() {
   return '❓ যা যা লিখতে পারো:\n' +
     '• আজকের অর্ডার / ajker order / dashboard\n' +
+    '• গতকালের অর্ডার / কালকের অর্ডার / kal ker order / yesterday\n' +
+    '• ৭ দিনের হিসাব / week\n' +
     '• pending order / recent order / ORD-123456\n' +
     '• pending payment\n' +
     '• product list / product uid / product add\n' +
@@ -2340,7 +2385,9 @@ function mgrHelpText() {
     '• payment methods / number bkash 01XXXXXXXXX\n' +
     '• users / wallet email@example.com +100\n' +
     '• settings / supplier / suggest\n' +
+    '• রিপোর্ট (৭ দিনের হিসাব) / সাপোর্ট (এই help)\n' +
     '• logo / banner (তারপর ছবি পাঠাও)\n' +
+    'Telegram-এ নিচের বড় button গুলো সবসময় থাকবে: আজকের অর্ডার, গতকালের অর্ডার, Pending অর্ডার, Product List, নতুন Product, Pending Payment, রিপোর্ট, সাপোর্ট।\n' +
     'Risky কাজের আগে আমি preview দেখিয়ে হ্যাঁ/না button দেবো।';
 }
 function mgrAllProducts() {
@@ -2626,7 +2673,7 @@ async function mgrDownloadPhoto(ctx, photo) {
 async function mgrSessionStep(ctx, sess, text, photo) {
   const d = sess.data || (sess.data = {});
   const low = String(text || '').trim().toLowerCase();
-  if (low === 'cancel' || low === 'বাতিল') { mgrSessions.delete(mgrSessionKey(ctx)); return 'বাতিল হয়েছে।'; }
+  if (low === 'cancel' || low === 'বাতিল') { mgrSessions.delete(mgrSessionKey(ctx)); return { text: 'বাতিল হয়েছে।', bottomKeyboard: true }; }
   if (sess.flow === 'add_product') {
     if (sess.step === 'name') {
       if (!text || text.trim().length < 2) return 'Product-এর নাম লিখো (যেমন: Mobile Legends)। বাতিল করতে cancel লিখো।';
@@ -2733,7 +2780,7 @@ async function mgrCommand(ctx, rawText, photo, callbackData) {
     manager.pairHash = ''; manager.pairExpires = 0; manager.pairAttempts = 0;
     saveManager();
     mgrAudit(ctx, 'pair', ctx.channel);
-    return { text: '✅ Pair হয়ে গেছে! এখন থেকে শুধু তুমিই আমাকে command দিতে পারবে।\n\n' + mgrDashboardText(), buttons: mgrMenu().buttons };
+    return { text: '✅ Pair হয়ে গেছে! এখন থেকে শুধু তুমিই আমাকে command দিতে পারবে।\n\n' + mgrDashboardText(), buttons: mgrMenu().buttons, bottomKeyboard: true };
   }
   if (!mgrAuthorized(ctx)) {
     return 'এই bot শুধু site admin-এর জন্য। Admin panel → Manager Bot থেকে pairing code নিয়ে লিখো: /pair CODE';
@@ -2742,10 +2789,38 @@ async function mgrCommand(ctx, rawText, photo, callbackData) {
   if (callbackData && (callbackData.indexOf('cf:') === 0 || callbackData.indexOf('cx:') === 0)) {
     const token = callbackData.slice(3);
     const rec = mgrConfirms.get(token);
-    if (!rec || rec.expires < Date.now() || rec.ctxKey !== mgrSessionKey(ctx)) return 'এই confirm-এর মেয়াদ শেষ, আবার command দাও।';
+    if (!rec || rec.expires < Date.now() || rec.ctxKey !== mgrSessionKey(ctx)) {
+      return { text: 'এই confirm-এর মেয়াদ শেষ, আবার command দাও।', bottomKeyboard: true };
+    }
     mgrConfirms.delete(token);
-    if (callbackData.indexOf('cx:') === 0) { mgrAudit(ctx, 'confirm_cancel', rec.action); return 'বাতিল হয়েছে, কিছু বদলাইনি।'; }
-    return await mgrExecuteConfirm(ctx, rec);
+    if (callbackData.indexOf('cx:') === 0) {
+      mgrAudit(ctx, 'confirm_cancel', rec.action);
+      return { text: 'বাতিল হয়েছে, কিছু বদলাইনি।', bottomKeyboard: true };
+    }
+    // Confirm message-এ inline button ছিল; কাজ শেষের message-এ নিচের স্থায়ী keyboard আবার পাঠাও
+    const done = await mgrExecuteConfirm(ctx, rec);
+    return typeof done === 'string' ? { text: done, bottomKeyboard: true } : done;
+  }
+  // নিচের স্থায়ী button চাপলে button-এর লেখাটাই message হয়ে আসে — হুবহু মিলিয়ে route করো।
+  // Guided flow চললেও এই button গুলো আগে কাজ করবে (আগের flow বাতিল হবে)।
+  const bottomCmd = {
+    '📊 আজকের অর্ডার': 'today',
+    '🕐 গতকালের অর্ডার': 'yesterday',
+    '🛒 pending অর্ডার': 'pending',
+    '📦 product list': 'products',
+    '➕ নতুন product': 'addproduct',
+    '💳 pending payment': 'payments',
+    '📈 রিপোর্ট': 'week',
+    'রিপোর্ট': 'week',
+    'report': 'week',
+    '🆘 সাপোর্ট': 'help',
+    'সাপোর্ট': 'help',
+    'support': 'help'
+  }[text.trim().toLowerCase()];
+  if (bottomCmd && !callbackData) {
+    mgrSessions.delete(mgrSessionKey(ctx));
+    callbackData = 'cmd:' + bottomCmd;
+    text = '';
   }
   // Guided flow চললে সেটাই আগে
   const sess = mgrGetSession(ctx);
@@ -2763,10 +2838,20 @@ async function mgrCommand(ctx, rawText, photo, callbackData) {
   const low = text.toLowerCase();
   const ordMatch = text.toUpperCase().match(/ORD-\d{4,}/);
 
-  if (cmd === 'dashboard' || /dashboard|আজকের অর্ডার|ajker order|today|সারাদিন|হিসাব/.test(low)) {
-    return { text: mgrDashboardText(), buttons: mgrMenu().buttons };
+  // গতকাল/৭ দিন আগে check করতে হবে, নাহলে "গতকালের হিসাব"/"৭ দিনের হিসাব" আজকের হিসাব regex-এ ধরা পড়বে
+  if (cmd === 'yesterday' || /গতকাল|কালকের|kal\s*ker|kalker|yesterday/.test(low)) {
+    return { text: mgrDayText(-1), buttons: mgrMenu().buttons, bottomKeyboard: true };
   }
-  if (cmd === 'help' || /^\/?(help|menu|start)$/.test(low) || low === 'মেনু') return mgrMenu();
+  if (cmd === 'week' || /৭ দিন|7\s*din|week|সপ্তাহ/.test(low)) {
+    return { text: mgrWeekText(), buttons: mgrMenu().buttons, bottomKeyboard: true };
+  }
+  if (cmd === 'today' || cmd === 'dashboard' || /dashboard|আজকের অর্ডার|ajker order|today|সারাদিন|হিসাব/.test(low)) {
+    return { text: mgrDashboardText(), buttons: mgrMenu().buttons, bottomKeyboard: true };
+  }
+  if (cmd === 'help' || /^\/?help$/.test(low) || low === 'সাপোর্ট' || low === 'support') {
+    return { text: mgrHelpText(), buttons: mgrMenu().buttons, bottomKeyboard: true };
+  }
+  if (/^\/?(menu|start)$/.test(low) || low === 'মেনু') return mgrMenu();
   if (cmd === 'pending' || /pending order|আটকে|stuck/.test(low)) {
     const list = mgrPendingOrders();
     if (!list.length) return '✅ Pending order নেই, সব শেষ!';
@@ -2952,7 +3037,7 @@ async function mgrCommand(ctx, rawText, photo, callbackData) {
     mgrAudit(ctx, 'alerts_' + (on ? 'on' : 'off'), '');
     return on ? '🔔 সব alert চালু।' : '🔕 সব alert বন্ধ।';
   }
-  return { text: 'এটা বুঝিনি।\n\n' + mgrHelpText(), buttons: mgrMenu().buttons };
+  return { text: 'এটা বুঝিনি।\n\n' + mgrHelpText(), buttons: mgrMenu().buttons, bottomKeyboard: true };
 }
 
 // ----- webhook handler -----
