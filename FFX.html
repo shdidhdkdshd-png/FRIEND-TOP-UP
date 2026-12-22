@@ -1171,6 +1171,8 @@ body::before{will-change:auto}
     <a class="card" href="#mastercard" data-open="mastercard"><div class="thumb ph"><img src="MASTERCARD.jpg" alt="MasterCard" loading="lazy" decoding="async"></div><p>MasterCard</p></a>
   </div>
 
+  <div id="dynSections"></div>
+
   <div id="latestOrders" hidden>
     <div class="sec"><h2><em>LATEST ORDERS</em></h2></div>
     <div class="lo-list" id="latestOrdersList"></div>
@@ -3870,6 +3872,61 @@ body::before{will-change:auto}
 
 <div class="toast" id="toast"></div>
 
+
+<!-- DYNAMIC PRODUCT PAGE (Manager Bot / admin দিয়ে যোগ করা) -->
+<main class="wrap" id="dynView" hidden>
+  <button class="pv-back" type="button" id="dynBack"><svg class="i"><use href="#arr"/></svg>Back</button>
+  <section class="pv-hero">
+    <div class="pv-img"><div class="thumb ph"><img id="dynImg" src="icon-512.jpg" alt="" loading="lazy" decoding="async"></div></div>
+    <div class="pv-info">
+      <h1 id="dynTitle">PRODUCT</h1>
+      <span class="pv-pill"><svg viewBox="0 0 24 24"><use href="#bolt"/></svg>Manual Delivery</span>
+    </div>
+  </section>
+  <section class="pv-box">
+    <div class="pv-head"><span class="n">1</span><h2>Select Recharge</h2></div>
+    <div class="pv-body"><div class="pk-grid" id="dynPkGrid"></div></div>
+  </section>
+  <section class="pv-box">
+    <div class="pv-head"><span class="n">2</span><h2>Account Info</h2></div>
+    <div class="pv-body">
+      <label class="lbl" for="dynField" id="dynFieldLabel">Player ID</label>
+      <input class="inp" id="dynField" type="text" autocomplete="off" placeholder="">
+      <label class="lbl" for="dynWhats" style="margin-top:12px">WhatsApp Number</label>
+      <input class="inp" id="dynWhats" type="text" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX">
+    </div>
+  </section>
+  <section class="pv-box">
+    <div class="pv-head"><span class="n">3</span><h2>Select one option</h2></div>
+    <div class="pv-body">
+      <div class="po-grid">
+        <div role="button" tabindex="0" class="po on" data-pay="Wallet Pay">
+          <div class="pbx"><img src="wallet.jpg" alt="" onerror="this.style.display='none'" loading="lazy" decoding="async"></div>
+          <div class="pft">Wallet Pay</div>
+        </div>
+        <div role="button" tabindex="0" class="po" data-pay="Instant Pay">
+          <div class="pbx"><img src="andmoney.jpg" alt="" onerror="this.style.display='none'" loading="lazy" decoding="async"></div>
+          <div class="pft">Instant Pay</div>
+        </div>
+      </div>
+      <p class="hint"><svg class="i"><use href="#info"/></svg><span>প্রোডাক্ট কিনতে আপনার প্রয়োজন <b id="dynNeedAmt">0</b> টাকা।</span></p>
+      <p class="hint warnx" id="dynLoginWarn"><svg class="i"><use href="#info"/></svg><span>Please Login To Purchase</span></p>
+      <a class="btn login" id="dynBuy" href="#">Login</a>
+    </div>
+  </section>
+  <section class="pv-box" id="dynRulesBox" hidden>
+    <div class="pv-head"><span class="n">4</span><h2>Rules</h2></div>
+    <div class="pv-body"><ul class="rl" id="dynRules"></ul></div>
+  </section>
+  <section class="pv-contact">
+    <h2>Contact Us</h2>
+    <a class="pv-help" href="#" data-link="telegram-channel">
+      <span class="ti"><svg class="f"><use href="#tg"/></svg></span>
+      <span><b>Telegram HelpLine</b><p>সকাল ৮টা থেকে রাত ১২টা</p></span>
+    </a>
+  </section>
+</main>
+
 <footer id="siteFooter">
   <div class="wrap">
     <div class="about">
@@ -4551,8 +4608,8 @@ window.__submitOrder=function(viewId,productKey,sel,buy,toastFn){
   var toastEl=document.getElementById('toast'), tt;
   function toast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){toastEl.classList.remove('show')},2400)}
   function route(){
-    var onFF=location.hash==='#ff-likes', onUid=location.hash==='#uid-topup', onWm=location.hash==='#weekly-monthly', onWl=location.hash==='#weekly-lite', onLu=location.hash==='#level-up-pass', onIn=location.hash==='#indonesia-server', onOr=location.hash==='#my-orders', onCd=location.hash==='#my-codes', onAc=location.hash==='#account', onTr=location.hash==='#my-transaction', onCt=location.hash==='#contact-us', onUc=location.hash==='#uid-checker', onLg=location.hash==='#login', onAm=location.hash==='#add-money', onEf=location.hash==='#e-football', onTk=location.hash==='#tiktok-coin', onIm=location.hash==='#imo-diamonds', onMs=location.hash==='#malwisa-shell', onUp=location.hash==='#unipin', onIs=location.hash==='#indonesia-shell', onSs=location.hash==='#singapore-shell', onCod=location.hash==='#call-of-duty', onFc=location.hash==='#fc-mobile', onDf=location.hash==='#delta-force', onCn=location.hash==='#canva-pro', onCp=location.hash==='#capcut-premium', onVb=location.hash==='#verified-badge', onWn=location.hash==='#windows', onAz=location.hash==='#amazon-prime', onYp=location.hash==='#youtube-premium', onCr=location.hash==='#crunchyroll', onAd=location.hash==='#adobe-creative-cloud', onCg=location.hash==='#chatgpt-plus', onUb=location.hash==='#usdt-buy', onUs=location.hash==='#usdt-sell', onMc=location.hash==='#mastercard', onPm=location.hash==='#pubg-mobile';
-    home.hidden=onFF||onUid||onWm||onWl||onLu||onIn||onOr||onCd||onAc||onTr||onCt||onUc||onLg||onAm||onEf||onTk||onIm||onMs||onUp||onIs||onSs||onCod||onFc||onDf||onCn||onCp||onVb||onWn||onAz||onYp||onCr||onAd||onCg||onUb||onUs||onMc||onPm; foot.hidden=onFF||onUid||onWm||onWl||onLu||onIn||onOr||onCd||onAc||onTr||onCt||onUc||onLg||onAm||onEf||onTk||onIm||onMs||onUp||onIs||onSs||onCod||onFc||onDf||onCn||onCp||onVb||onWn||onAz||onYp||onCr||onAd||onCg||onUb||onUs||onMc||onPm;
+    var onFF=location.hash==='#ff-likes', onUid=location.hash==='#uid-topup', onWm=location.hash==='#weekly-monthly', onWl=location.hash==='#weekly-lite', onLu=location.hash==='#level-up-pass', onIn=location.hash==='#indonesia-server', onOr=location.hash==='#my-orders', onCd=location.hash==='#my-codes', onAc=location.hash==='#account', onTr=location.hash==='#my-transaction', onCt=location.hash==='#contact-us', onUc=location.hash==='#uid-checker', onLg=location.hash==='#login', onAm=location.hash==='#add-money', onEf=location.hash==='#e-football', onTk=location.hash==='#tiktok-coin', onIm=location.hash==='#imo-diamonds', onMs=location.hash==='#malwisa-shell', onUp=location.hash==='#unipin', onIs=location.hash==='#indonesia-shell', onSs=location.hash==='#singapore-shell', onCod=location.hash==='#call-of-duty', onFc=location.hash==='#fc-mobile', onDf=location.hash==='#delta-force', onCn=location.hash==='#canva-pro', onCp=location.hash==='#capcut-premium', onVb=location.hash==='#verified-badge', onWn=location.hash==='#windows', onAz=location.hash==='#amazon-prime', onYp=location.hash==='#youtube-premium', onCr=location.hash==='#crunchyroll', onAd=location.hash==='#adobe-creative-cloud', onCg=location.hash==='#chatgpt-plus', onUb=location.hash==='#usdt-buy', onUs=location.hash==='#usdt-sell', onMc=location.hash==='#mastercard', onPm=location.hash==='#pubg-mobile', onDyn=(window.__DYN||[]).some(function(d){return location.hash==='#'+d.hash});
+    home.hidden=onFF||onUid||onWm||onWl||onLu||onIn||onOr||onCd||onAc||onTr||onCt||onUc||onLg||onAm||onEf||onTk||onIm||onMs||onUp||onIs||onSs||onCod||onFc||onDf||onCn||onCp||onVb||onWn||onAz||onYp||onCr||onAd||onCg||onUb||onUs||onMc||onPm||onDyn; foot.hidden=onFF||onUid||onWm||onWl||onLu||onIn||onOr||onCd||onAc||onTr||onCt||onUc||onLg||onAm||onEf||onTk||onIm||onMs||onUp||onIs||onSs||onCod||onFc||onDf||onCn||onCp||onVb||onWn||onAz||onYp||onCr||onAd||onCg||onUb||onUs||onMc||onPm||onDyn; var dyv=document.getElementById('dynView'); if(dyv) dyv.hidden=!onDyn;
     var tv=document.getElementById('trView'); if(tv) tv.hidden=!onTr;
     var lgv=document.getElementById('lgView'); if(lgv) lgv.hidden=!onLg;
     var amv=document.getElementById('amView'); if(amv) amv.hidden=!onAm;
@@ -7758,6 +7815,68 @@ window.__submitOrder=function(viewId,productKey,sel,buy,toastFn){
       Object.keys(GRIDS).forEach(function(k){rebuild(k,j.products[k])});
     })
     .catch(function(){});
+})();
+</script>
+
+<script>
+// Dynamic product (Manager Bot দিয়ে যোগ করা) — একই design/order flow, manual delivery
+(function(){
+  var list=window.__DYN||[];
+  if(!list.length)return;
+  var isLoggedIn=!!window.__ffUser;
+  var sel={name:'',price:0,pay:'Wallet Pay'}, cur=null;
+  var toastEl=document.getElementById('toast'),tt;
+  function toast(m){if(!toastEl)return;toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){toastEl.classList.remove('show')},2600)}
+  function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function upd(){
+    document.getElementById('dynNeedAmt').textContent=sel.price;
+    var buy=document.getElementById('dynBuy'),warn=document.getElementById('dynLoginWarn');
+    if(isLoggedIn){warn.style.display='none';buy.textContent='অর্ডার করুন';buy.href='#';}
+    else{warn.style.display='flex';buy.textContent='Login';buy.href='#login';}
+  }
+  function render(){
+    var hash=location.hash.replace(/^#/,'');
+    cur=list.filter(function(d){return d.hash===hash})[0]||null;
+    if(!cur)return;
+    sel={name:'',price:0,pay:'Wallet Pay'};
+    document.getElementById('dynTitle').textContent=cur.title||cur.name;
+    var img=document.getElementById('dynImg');img.src=cur.image||'icon-512.jpg';img.alt=cur.name;
+    document.getElementById('dynFieldLabel').textContent=cur.fieldLabel||'Player ID';
+    document.getElementById('dynField').placeholder=cur.fieldLabel||'Player ID';
+    document.getElementById('dynField').value='';
+    var grid=document.getElementById('dynPkGrid');
+    grid.innerHTML=(cur.packages||[]).map(function(x){
+      return '<button type="button" class="pk" data-name="'+esc(x.name)+'" data-price="'+esc(x.price)+'"><span>'+esc(x.label||x.name)+'</span><b>BDT '+esc(x.price)+'</b></button>';
+    }).join('');
+    grid.querySelectorAll('.pk').forEach(function(b){
+      b.onclick=function(){
+        grid.querySelectorAll('.pk').forEach(function(x){x.classList.remove('on')});
+        b.classList.add('on');sel.name=b.dataset.name;sel.price=+b.dataset.price;upd();
+      };
+    });
+    document.querySelectorAll('#dynView .po').forEach(function(b){
+      b.classList.toggle('on',b.dataset.pay==='Wallet Pay');
+      b.onclick=function(){
+        document.querySelectorAll('#dynView .po').forEach(function(x){x.classList.remove('on')});
+        b.classList.add('on');sel.pay=b.dataset.pay;
+      };
+    });
+    var rules=cur.rules||[];
+    document.getElementById('dynRulesBox').hidden=!rules.length;
+    document.getElementById('dynRules').innerHTML=rules.map(function(r){return '<li>'+esc(r)+'</li>'}).join('');
+    upd();
+  }
+  document.getElementById('dynBack').onclick=function(){location.hash='';};
+  document.getElementById('dynBuy').addEventListener('click',function(e){
+    if(!isLoggedIn)return;
+    e.preventDefault();
+    if(!cur)return;
+    if(!sel.name){toast('আগে একটি প্যাকেজ সিলেক্ট করুন');return;}
+    if(!document.getElementById('dynField').value.trim()){toast((cur.fieldLabel||'Player ID')+' দিন');document.getElementById('dynField').focus();return;}
+    window.__submitOrder('dynView',cur.key,sel,document.getElementById('dynBuy'),toast);
+  });
+  window.addEventListener('hashchange',render);
+  render();
 })();
 </script>
 </body>

@@ -11,7 +11,19 @@ const GOOGLE_CLIENT_SECRET = (process.env['GOOGLE-CLIENT-SECRET'] || process.env
 // ===== UddoktaPay (Add Money) =====
 const UDDOKTAPAY_API_KEY = (process.env.UDDOKTAPAY_API_KEY || '').trim();
 const UDDOKTAPAY_BASE_URL = (process.env.UDDOKTAPAY_BASE_URL || 'https://friendtopup.paymently.io').trim().replace(/\/$/, '');
-const SITE_URL = 'https://friendtopup.cv';
+const SITE_URL = (process.env.SITE_URL || 'https://friendtopup.cv').trim().replace(/\/$/, '');
+// ===== Manager Bot (Telegram + WhatsApp) — secret শুধু Render env-এ =====
+const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+const TELEGRAM_API_BASE = (process.env.TELEGRAM_API_BASE || 'https://api.telegram.org').trim().replace(/\/$/, '');
+const WHATSAPP_ACCESS_TOKEN = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+const WHATSAPP_PHONE_NUMBER_ID = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+const WHATSAPP_VERIFY_TOKEN = (process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+const WHATSAPP_APP_SECRET = (process.env.WHATSAPP_APP_SECRET || '').trim();
+const WHATSAPP_API_BASE = (process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com/v21.0').trim().replace(/\/$/, '');
+const CALLMEBOT_PHONE = (process.env.CALLMEBOT_PHONE || '').trim();
+const CALLMEBOT_APIKEY = (process.env.CALLMEBOT_APIKEY || '').trim();
+const CALLMEBOT_API_BASE = (process.env.CALLMEBOT_API_BASE || 'https://api.callmebot.com').trim().replace(/\/$/, '');
 const AM_MIN = 10;
 const AM_MAX = 100000;
 
@@ -32,6 +44,12 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const GOOGLE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+const MANAGER_FILE = path.join(DATA_DIR, 'manager.json');
+const MANAGER_ALERT_TYPES = ['new_order', 'order_completed', 'auto_failed', 'payment_pending', 'stuck', 'health', 'daily'];
+let manager = null;
+const mgrSessions = new Map();
+const mgrConfirms = new Map();
+const mgrWaOptions = new Map();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -159,7 +177,7 @@ const TEXTS = [
   { id: 'playUrl', label: 'Google Play link', def: '', max: 300, url: true }
 ];
 
-function emptyCfg() { return { logo: null, ffBanner: null, banners: null, quick: null, images: null, prod: null, texts: null, paymentMethods: null }; }
+function emptyCfg() { return { logo: null, ffBanner: null, banners: null, quick: null, images: null, prod: null, texts: null, paymentMethods: null, dynamicProducts: null }; }
 let config = emptyCfg();
 function imgGet(c, k) { return (k === 'logo' || k === 'ffBanner') ? c[k] : ((c.images && c.images[k]) || null); }
 function imgSet(next, k, v) {
@@ -171,6 +189,7 @@ function imgSet(next, k, v) {
 function uploadedFiles(c) {
   const out = [c.logo, c.ffBanner].concat(Array.isArray(c.banners) ? c.banners : []);
   if (c.images && typeof c.images === 'object') Object.keys(c.images).forEach(function (k) { out.push(c.images[k]); });
+  if (Array.isArray(c.dynamicProducts)) c.dynamicProducts.forEach(function (d) { if (d && d.image) out.push(d.image); });
   return out.filter(isUploaded);
 }
 let renderCache = null;
@@ -199,7 +218,41 @@ function sanitizeProd(c) {
   ['name', 'title', 'pill'].forEach(function (k) { if (typeof c[k] === 'string' && c[k].trim()) o[k] = c[k].trim().slice(0, 80); });
   if (c.packages) o.packages = sanitizePackages(c.packages);
   if (Array.isArray(c.rules)) o.rules = c.rules.map(function (x) { return String(x == null ? '' : x).trim().slice(0, 300); }).filter(Boolean).slice(0, 20);
+  if (c.enabled === false) o.enabled = false;
   return o;
+}
+// Bot/admin দিয়ে যোগ করা নতুন প্রোডাক্ট (manual delivery) — config-এ থাকে, code লাগে না
+function sanitizeDynamicProduct(d) {
+  if (!d || typeof d !== 'object') throw new Error('প্রোডাক্টের তথ্য ঠিক নেই');
+  const key = String(d.key || '').trim().toLowerCase();
+  if (!/^dyn-[a-z0-9][a-z0-9-]{0,50}$/.test(key)) throw new Error('প্রোডাক্ট key ঠিক নেই');
+  const name = String(d.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('প্রোডাক্টের নাম দিন');
+  return {
+    key: key,
+    hash: key,
+    name: name,
+    title: String(d.title || name).trim().slice(0, 80) || name,
+    category: String(d.category || 'MORE PRODUCTS').trim().slice(0, 60) || 'MORE PRODUCTS',
+    fieldLabel: String(d.fieldLabel || 'Player ID / WhatsApp Number').trim().slice(0, 80),
+    packages: sanitizePackages(d.packages),
+    rules: Array.isArray(d.rules) ? d.rules.map(function (x) { return String(x == null ? '' : x).trim().slice(0, 300); }).filter(Boolean).slice(0, 20) : [],
+    image: (typeof d.image === 'string' && SAFE_FILE.test(d.image)) ? d.image : '',
+    enabled: d.enabled !== false,
+    created_at: Number(d.created_at) || Date.now()
+  };
+}
+function dynamicProducts() {
+  return (Array.isArray(config.dynamicProducts) ? config.dynamicProducts : []).filter(function (d) { return d && d.key; });
+}
+function findDynamic(key) {
+  return dynamicProducts().filter(function (d) { return d.key === key; })[0] || null;
+}
+function productEnabled(key) {
+  const dyn = findDynamic(key);
+  if (dyn) return dyn.enabled !== false;
+  const c = (config.prod || {})[key] || {};
+  return c.enabled !== false;
 }
 
 function sanitizeBanners(list) {
@@ -273,6 +326,13 @@ function loadLocal() {
     if (Array.isArray(j.paymentMethods)) {
       const pm = sanitizePaymentMethods(j.paymentMethods);
       if (pm) config.paymentMethods = pm;
+    }
+    if (Array.isArray(j.dynamicProducts)) {
+      const dyn = [];
+      j.dynamicProducts.slice(0, 100).forEach(function (d) {
+        try { const c = sanitizeDynamicProduct(d); if (!dyn.some(function (x) { return x.key === c.key; })) dyn.push(c); } catch (e) {}
+      });
+      if (dyn.length) config.dynamicProducts = dyn;
     }
   } catch (e) {}
   cfgVersion++;
@@ -441,6 +501,8 @@ function sanitizeOrderFields(list) {
   }).filter(Boolean);
 }
 function orderThumb(o) {
+  const dyn = findDynamic(o.product_key);
+  if (dyn) return dyn.image ? '/uploads/' + dyn.image : '/icon-512.jpg';
   const prod = PRODUCTS.filter(function (x) { return x.key === o.product_key; })[0];
   if (!prod || !IMAGES[prod.img]) return '';
   const f = imgGet(config, prod.img);
@@ -448,9 +510,10 @@ function orderThumb(o) {
 }
 function publicOrder(o, forAdmin) {
   const prod = PRODUCTS.filter(function (x) { return x.key === o.product_key; })[0];
+  const dyn = findDynamic(o.product_key);
   return {
     id: o.id, product_key: o.product_key || '', product: o.product || '',
-    hash: prod ? prod.hash : '', thumb: orderThumb(o),
+    hash: prod ? prod.hash : (dyn ? dyn.hash : ''), thumb: orderThumb(o),
     history: Array.isArray(o.history) ? o.history : [{ status: 'placed', at: o.created_at || 0 }],
     package: o.package || '', price: o.price || 0, pay_method: o.pay_method || '',
     fields: (o.fields || []).map(function (f) {
@@ -468,6 +531,8 @@ function publicOrder(o, forAdmin) {
 }
 // কার্যকর ক্যাটালগ: FFX.html-এর ডিফল্ট প্যাকেজ + অ্যাডমিনের বদলানো দাম (config.prod)
 function effectiveProduct(key) {
+  const dyn = findDynamic(key);
+  if (dyn) return { key: key, title: dyn.title || dyn.name, packages: dyn.packages || [], enabled: dyn.enabled !== false, dynamic: true };
   const prod = PRODUCTS.filter(function (x) { return x.key === key; })[0];
   if (!prod) return null;
   const d = getDefaults()[key] || { name: '', title: '', packages: [] };
@@ -475,7 +540,8 @@ function effectiveProduct(key) {
   return {
     key: key,
     title: c.title || d.title || c.name || d.name || key,
-    packages: fftMergedPackages(key, d.packages || [])
+    packages: fftMergedPackages(key, d.packages || []),
+    enabled: c.enabled !== false
   };
 }
 function parseMetadata(v) {
@@ -521,6 +587,7 @@ function markOrderPaid(v, sess, explicit) {
   o.paid_at = Date.now();
   o.updated_at = Date.now();
   saveOrders();
+  if (typeof managerAlert === 'function') managerAlert('new_order', '🛒 নতুন paid order (Instant Pay)\n' + o.id + ' · ' + (o.product || '') + ' — ' + (o.package || '') + ' · ৳' + o.price + '\nCustomer: ' + (o.name || o.username || ''), 'paid:' + o.id);
   autoDeliver(o);
   return o;
 }
@@ -656,6 +723,9 @@ function fftPlayerId(order) {
 }
 function fftNote(order, note, historyStatus) {
   if (order.auto_note === note) return;
+  if (historyStatus === 'auto_failed' && typeof managerAlert === 'function') {
+    managerAlert('auto_failed', '⚠️ Auto delivery সমস্যা\n' + order.id + ' · ' + (order.product || '') + ' — ' + (order.package || '') + ' · ৳' + order.price + '\n' + note, 'autofail:' + order.id + ':' + note);
+  }
   order.auto_note = note;
   if (historyStatus) {
     order.history = (Array.isArray(order.history) ? order.history : []).concat([{ status: historyStatus, at: Date.now() }]);
@@ -1389,6 +1459,7 @@ async function initStorage() {
   loadPayments();
   loadOrders();
   loadFftSync();
+  loadManager();
   if (!USE_GH) { fftResumePolling(); vertexResumePolling(); fftEnsureSync(); return; }
   if (!GH_REPO) {
     storage.ok = false;
@@ -1450,6 +1521,15 @@ async function initStorage() {
         shas[GH_DIR + '/orders.json'] = oj.sha;
         fs.writeFileSync(ORDERS_FILE, Buffer.from(oj.content, 'base64').toString('utf8'));
         loadOrders();
+      }
+    } catch (e) {}
+    try {
+      const mr = await gh('GET', contentsUrl(GH_DIR + '/manager.json') + '?ref=' + encodeURIComponent(GH_BRANCH));
+      if (mr.ok) {
+        const mj = await mr.json();
+        shas[GH_DIR + '/manager.json'] = mj.sha;
+        fs.writeFileSync(MANAGER_FILE, Buffer.from(mj.content, 'base64').toString('utf8'));
+        loadManager();
       }
     } catch (e) {}
     try {
@@ -1567,6 +1647,11 @@ function getDefaults() {
 function applyProducts(html) {
   const P = config.prod || {};
   PRODUCTS.forEach(function (p) {
+    if ((P[p.key] || {}).enabled === false) {
+      html = html.replace(new RegExp('<a class="card" href="#' + p.hash + '"[^>]*>[\\s\\S]*?</a>'), '');
+    }
+  });
+  PRODUCTS.forEach(function (p) {
     const c = P[p.key];
     if (!c) return;
     if (c.name) html = html.replace(new RegExp('(data-open="' + p.hash + '"[^>]*>[\\s\\S]*?<p>)[\\s\\S]*?(</p>)'), function (m, a, b) { return a + esc(c.name) + b; });
@@ -1636,6 +1721,21 @@ function applySiteConfig(html) {
     }
   }
   html = applyProducts(html);
+  const dynOn = dynamicProducts().filter(function (d) { return d.enabled !== false; });
+  inj.push('window.__DYN = ' + JSON.stringify(dynOn.map(function (d) {
+    return { key: d.key, hash: d.hash, name: d.name, title: d.title, category: d.category, fieldLabel: d.fieldLabel, packages: d.packages, rules: d.rules, image: d.image ? '/uploads/' + d.image : '/icon-512.jpg' };
+  })).replace(/</g, '\\u003c') + ';');
+  if (dynOn.length) {
+    const cats = [];
+    dynOn.forEach(function (d) { if (cats.indexOf(d.category) === -1) cats.push(d.category); });
+    const dynHtml = cats.map(function (cat) {
+      const cards = dynOn.filter(function (d) { return d.category === cat; }).map(function (d) {
+        return '<a class="card" href="#' + esc(d.hash) + '" data-open="' + esc(d.hash) + '"><div class="thumb ph"><img src="' + esc(d.image ? '/uploads/' + d.image : '/icon-512.jpg') + '" alt="' + esc(d.name) + '" loading="lazy" decoding="async"></div><p>' + esc(d.name) + '</p></a>';
+      }).join('\n    ');
+      return '<div class="sec"><h2><em>' + esc(cat) + '</em></h2></div>\n  <div class="grid">\n    ' + cards + '\n  </div>';
+    }).join('\n  ');
+    html = html.replace('<div id="dynSections"></div>', '<div id="dynSections">' + dynHtml + '</div>');
+  }
   html = applyTexts(html, inj);
   if (inj.length) html = html.replace('window.ACCOUNT_CONFIG = window.ACCOUNT_CONFIG || {};', function (m) { return m + '\n' + inj.join('\n'); });
   return html;
@@ -1965,10 +2065,20 @@ function currentView() {
         key: p.key, img: p.img, hasGrid: !!p.grid, hasRules: d.rules.length > 0 || !!c.rules,
         name: c.name || d.name, title: c.title || d.title, pill: c.pill || d.pill,
         packages: c.packages || d.packages, rules: c.rules || d.rules,
-        defaults: d, anyCustom: Object.keys(c).length > 0,
+        defaults: d, anyCustom: Object.keys(c).length > 0, enabled: c.enabled !== false,
         custom: { packages: !!c.packages, rules: !!c.rules }
       };
-    }),
+    }).concat(dynamicProducts().map(function (d) {
+      return {
+        key: d.key, img: null, imageSrc: d.image ? '/uploads/' + d.image : '/icon-512.jpg',
+        hasGrid: true, hasRules: true, dynamic: true, category: d.category, fieldLabel: d.fieldLabel,
+        name: d.name, title: d.title, pill: 'Manual Delivery',
+        packages: d.packages, rules: d.rules,
+        defaults: { name: d.name, title: d.title, pill: 'Manual Delivery', packages: d.packages, rules: d.rules },
+        anyCustom: true, enabled: d.enabled !== false,
+        custom: { packages: true, rules: true }
+      };
+    })),
     texts: TEXTS.map(function (t) {
       return { id: t.id, label: t.label, def: t.def, value: T[t.id] || t.def, custom: !!T[t.id], multi: !!t.multi, url: !!t.url, max: t.max };
     }),
@@ -1992,6 +2102,1030 @@ function detectImage(buf) {
 
 function removeUpload(name) {
   if (name && SAFE_FILE.test(name)) fs.unlink(path.join(UPLOAD_DIR, name), function () {});
+}
+
+
+
+// ===== Manager Bot: Telegram + WhatsApp দিয়ে পুরো admin control =====
+// শুধু paired Telegram user / WhatsApp number command দিতে পারে।
+// Risky কাজ preview + confirm ছাড়া হয় না। সব bot action audit log-এ থাকে।
+
+function managerDefault() {
+  const alerts = {};
+  MANAGER_ALERT_TYPES.forEach(function (t) { alerts[t] = true; });
+  return {
+    telegramUserId: '', telegramChatId: '', whatsappNumber: '',
+    pairHash: '', pairExpires: 0, pairAttempts: 0, alerts: alerts, dailyTime: '21:00',
+    audit: [], alerted: {}, lastDaily: '', lastHealthAt: 0
+  };
+}
+function loadManager() {
+  manager = managerDefault();
+  try {
+    const j = JSON.parse(fs.readFileSync(MANAGER_FILE, 'utf8'));
+    if (j && typeof j === 'object') {
+      manager = Object.assign(managerDefault(), j);
+      manager.alerts = Object.assign(managerDefault().alerts, j.alerts || {});
+      if (!Array.isArray(manager.audit)) manager.audit = [];
+      if (!manager.alerted || typeof manager.alerted !== 'object') manager.alerted = {};
+    }
+  } catch (e) {}
+  return manager;
+}
+function saveManager() {
+  if (!manager) loadManager();
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(MANAGER_FILE + '.tmp', JSON.stringify(manager, null, 2));
+    fs.renameSync(MANAGER_FILE + '.tmp', MANAGER_FILE);
+  } catch (e) {}
+  if (USE_GH && typeof storage !== 'undefined' && storage.ok) {
+    const snapshot = JSON.stringify(manager, null, 2);
+    enqueue(function () { return ghPut(GH_DIR + '/manager.json', Buffer.from(snapshot), 'Update manager bot'); }).catch(function () {});
+  }
+}
+function mgrAudit(ctx, action, detail) {
+  if (!manager) loadManager();
+  manager.audit.unshift({
+    at: Date.now(), channel: ctx ? ctx.channel : 'system',
+    who: ctx ? String(ctx.userId || '') : '', action: String(action || '').slice(0, 80),
+    detail: String(detail || '').slice(0, 300)
+  });
+  if (manager.audit.length > 300) manager.audit.length = 300;
+  saveManager();
+}
+function mgrDigits(v) { return String(v || '').replace(/\D/g, ''); }
+function mgrAuthorized(ctx) {
+  if (!manager) loadManager();
+  if (!ctx) return false;
+  if (ctx.channel === 'telegram') return !!manager.telegramUserId && String(ctx.userId) === String(manager.telegramUserId);
+  if (ctx.channel === 'whatsapp') return !!manager.whatsappNumber && mgrDigits(ctx.userId) === mgrDigits(manager.whatsappNumber);
+  return false;
+}
+function mgrStatus() {
+  if (!manager) loadManager();
+  return {
+    telegram: { configured: !!TELEGRAM_BOT_TOKEN, webhookSecret: !!TELEGRAM_WEBHOOK_SECRET, paired: !!manager.telegramUserId },
+    whatsappCloud: {
+      configured: !!(WHATSAPP_ACCESS_TOKEN && WHATSAPP_PHONE_NUMBER_ID && WHATSAPP_VERIFY_TOKEN),
+      appSecret: !!WHATSAPP_APP_SECRET, paired: !!manager.whatsappNumber,
+      webhookUrl: SITE_URL + '/api/manager/whatsapp'
+    },
+    callMeBot: { configured: !!(CALLMEBOT_PHONE && CALLMEBOT_APIKEY) },
+    telegramWebhookUrl: SITE_URL + '/api/manager/telegram',
+    alerts: manager.alerts, dailyTime: manager.dailyTime || '21:00',
+    audit: (manager.audit || []).slice(0, 100)
+  };
+}
+
+// ----- পাঠানো (Telegram / WhatsApp Cloud / CallMeBot) -----
+async function mgrFetchJson(url, opt) {
+  const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(20000) }, opt || {}));
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error('send failed ' + r.status);
+  return j;
+}
+async function tgSend(chatId, text, buttons) {
+  if (!TELEGRAM_BOT_TOKEN || !chatId) return false;
+  const body = { chat_id: chatId, text: String(text || '').slice(0, 4000) };
+  if (buttons && buttons.length) body.reply_markup = { inline_keyboard: buttons };
+  await mgrFetchJson(TELEGRAM_API_BASE + '/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  return true;
+}
+async function tgAnswerCallback(id, text) {
+  if (!TELEGRAM_BOT_TOKEN || !id) return;
+  try {
+    await mgrFetchJson(TELEGRAM_API_BASE + '/bot' + TELEGRAM_BOT_TOKEN + '/answerCallbackQuery', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ callback_query_id: id, text: String(text || '').slice(0, 180) })
+    });
+  } catch (e) {}
+}
+async function waSend(to, text, buttons) {
+  if (!WHATSAPP_ACCESS_TOKEN || !WHATSAPP_PHONE_NUMBER_ID || !to) return false;
+  let bodyText = String(text || '').slice(0, 3800);
+  const flat = [];
+  (buttons || []).forEach(function (row) { row.forEach(function (b) { flat.push(b); }); });
+  if (flat.length) {
+    mgrWaOptions.set(mgrDigits(to), { at: Date.now(), options: flat.map(function (b) { return b.callback_data; }) });
+    bodyText += '\n\n' + flat.map(function (b, i) { return (i + 1) + '. ' + b.text; }).join('\n') + '\n\nশুধু নম্বরটা পাঠালেই হবে।';
+  }
+  await mgrFetchJson(WHATSAPP_API_BASE + '/' + WHATSAPP_PHONE_NUMBER_ID + '/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + WHATSAPP_ACCESS_TOKEN },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: mgrDigits(to), type: 'text', text: { body: bodyText.slice(0, 4096) } })
+  });
+  return true;
+}
+async function callMeBotSend(text) {
+  if (!CALLMEBOT_PHONE || !CALLMEBOT_APIKEY) return false;
+  const u = CALLMEBOT_API_BASE + '/whatsapp.php?phone=' + encodeURIComponent(CALLMEBOT_PHONE) +
+    '&text=' + encodeURIComponent(String(text || '').slice(0, 900)) + '&apikey=' + encodeURIComponent(CALLMEBOT_APIKEY);
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('callmebot ' + r.status);
+  return true;
+}
+function managerAlert(type, text, dedupeKey) {
+  try {
+    if (!manager) loadManager();
+    if (manager.alerts && manager.alerts[type] === false) return;
+    if (dedupeKey) {
+      const last = Number(manager.alerted[dedupeKey] || 0);
+      if (last && Date.now() - last < 6 * 60 * 60 * 1000) return;
+      manager.alerted[dedupeKey] = Date.now();
+      const keys = Object.keys(manager.alerted);
+      if (keys.length > 500) keys.sort(function (a, b) { return manager.alerted[a] - manager.alerted[b]; }).slice(0, keys.length - 500)
+        .forEach(function (k) { delete manager.alerted[k]; });
+      saveManager();
+    }
+    const jobs = [];
+    if (manager.telegramChatId) jobs.push(tgSend(manager.telegramChatId, text));
+    if (manager.whatsappNumber) jobs.push(waSend(manager.whatsappNumber, text));
+    jobs.push(callMeBotSend(text));
+    Promise.allSettled(jobs).catch(function () {});
+  } catch (e) {}
+}
+async function mgrReply(ctx, reply) {
+  if (!reply) return;
+  const text = typeof reply === 'string' ? reply : reply.text;
+  const buttons = typeof reply === 'string' ? null : reply.buttons;
+  if (ctx.channel === 'telegram') await tgSend(ctx.chatId, text, buttons);
+  else if (ctx.channel === 'whatsapp') await waSend(ctx.userId, text, buttons);
+}
+
+// ----- হিসাব / dashboard -----
+function dhakaParts(ts) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ts || Date.now()));
+  const o = {};
+  parts.forEach(function (p) { o[p.type] = p.value; });
+  return o;
+}
+function dhakaDayStart(ts) {
+  const o = dhakaParts(ts);
+  return Date.UTC(Number(o.year), Number(o.month) - 1, Number(o.day)) - 6 * 60 * 60 * 1000;
+}
+function mgrStats(from, to) {
+  const list = orders.filter(function (o) { const t = o.paid_at || o.created_at || 0; return t >= from && t < to; });
+  const paid = list.filter(function (o) { return o.status === 'PROCESSING' || o.status === 'COMPLETED'; });
+  const byProduct = {};
+  paid.forEach(function (o) {
+    const k = o.product || o.product_key || '?';
+    byProduct[k] = byProduct[k] || { count: 0, taka: 0 };
+    byProduct[k].count++; byProduct[k].taka += Number(o.price) || 0;
+  });
+  return {
+    total: list.length,
+    sales: paid.reduce(function (a, o) { return a + (Number(o.price) || 0); }, 0),
+    completed: list.filter(function (o) { return o.status === 'COMPLETED'; }).length,
+    processing: list.filter(function (o) { return o.status === 'PROCESSING'; }).length,
+    awaiting: list.filter(function (o) { return o.status === 'AWAITING_PAYMENT'; }).length,
+    rejected: list.filter(function (o) { return o.status === 'REJECTED'; }).length,
+    top: Object.keys(byProduct).map(function (k) { return { name: k, count: byProduct[k].count, taka: byProduct[k].taka }; })
+      .sort(function (a, b) { return b.count - a.count || b.taka - a.taka; }).slice(0, 5)
+  };
+}
+function mgrPendingOrders() {
+  return orders.filter(function (o) { return o.status === 'PROCESSING' || o.status === 'AWAITING_PAYMENT'; })
+    .slice().sort(function (a, b) { return (a.created_at || 0) - (b.created_at || 0); });
+}
+function mgrStuckOrders() {
+  return orders.filter(function (o) {
+    return o.status === 'PROCESSING' && Date.now() - (o.paid_at || o.created_at || 0) > 30 * 60 * 1000;
+  }).slice().sort(function (a, b) { return (a.created_at || 0) - (b.created_at || 0); });
+}
+function mgrOrderLine(o) {
+  const mins = Math.max(0, Math.floor((Date.now() - (o.created_at || 0)) / 60000));
+  return o.id + ' · ' + (o.product || '') + ' — ' + (o.package || '') + ' · ৳' + o.price +
+    ' · ' + o.status + ' · ' + (mins < 60 ? mins + ' মিনিট আগে' : Math.floor(mins / 60) + ' ঘণ্টা আগে');
+}
+function mgrDashboardText() {
+  const start = dhakaDayStart();
+  const today = mgrStats(start, start + 24 * 60 * 60 * 1000);
+  const week = mgrStats(start - 6 * 24 * 60 * 60 * 1000, start + 24 * 60 * 60 * 1000);
+  const pending = mgrPendingOrders();
+  const stuck = mgrStuckOrders();
+  const payPending = payments.filter(function (p) { return p.status === 'PENDING' && (p.source || '') === 'manual'; }).length;
+  let t = '📊 Friend Top-Up Dashboard\n\n' +
+    'আজ: ' + today.total + ' order · বিক্রি ৳' + today.sales + '\n' +
+    '✅ Completed ' + today.completed + ' · ⏳ Processing ' + today.processing + ' · 💳 Payment বাকি ' + today.awaiting + ' · ❌ Rejected ' + today.rejected + '\n\n' +
+    'গত ৭ দিন: ' + week.total + ' order · বিক্রি ৳' + week.sales + ' · Completed ' + week.completed + '\n';
+  if (today.top.length) t += '\nআজ বেশি চলেছে:\n' + today.top.map(function (x, i) { return (i + 1) + '. ' + x.name + ' — ' + x.count + 'টা · ৳' + x.taka; }).join('\n') + '\n';
+  t += '\nPending order: ' + pending.length + 'টা' + (stuck.length ? ' (⚠️ ৩০ মিনিটের বেশি আটকে আছে ' + stuck.length + 'টা)' : '') +
+    '\nManual payment pending: ' + payPending + 'টা';
+  if (stuck.length) t += '\n\nআটকে থাকা:\n' + stuck.slice(0, 5).map(mgrOrderLine).join('\n');
+  return t;
+}
+function mgrMenu() {
+  return {
+    text: '🤖 Friend Top-Up Manager Bot\nআমি site-এর সব order/payment/product দেখি আর তোমার কথায় control করি।\nনিচের button চাপো, অথবা লিখো: আজকের অর্ডার / pending order / product list',
+    buttons: [
+      [{ text: '📊 Dashboard', callback_data: 'cmd:dashboard' }, { text: '🛒 Pending Orders', callback_data: 'cmd:pending' }],
+      [{ text: '💳 Pending Payments', callback_data: 'cmd:payments' }, { text: '📦 Products', callback_data: 'cmd:products' }],
+      [{ text: '➕ Product Add', callback_data: 'cmd:addproduct' }, { text: '💡 Suggestions', callback_data: 'cmd:suggest' }],
+      [{ text: '⚙️ Settings', callback_data: 'cmd:settings' }, { text: '👥 Users', callback_data: 'cmd:users' }],
+      [{ text: '🔌 Supplier Status', callback_data: 'cmd:supplier' }, { text: '❓ Help', callback_data: 'cmd:help' }]
+    ]
+  };
+}
+function mgrHelpText() {
+  return '❓ যা যা লিখতে পারো:\n' +
+    '• আজকের অর্ডার / ajker order / dashboard\n' +
+    '• pending order / recent order / ORD-123456\n' +
+    '• pending payment\n' +
+    '• product list / product uid / product add\n' +
+    '• price uid "115 Diamond" 90 (confirm লাগবে)\n' +
+    '• payment methods / number bkash 01XXXXXXXXX\n' +
+    '• users / wallet email@example.com +100\n' +
+    '• settings / supplier / suggest\n' +
+    '• logo / banner (তারপর ছবি পাঠাও)\n' +
+    'Risky কাজের আগে আমি preview দেখিয়ে হ্যাঁ/না button দেবো।';
+}
+function mgrAllProducts() {
+  const defs = getDefaults();
+  const list = PRODUCTS.map(function (p) {
+    const c = (config.prod || {})[p.key] || {};
+    const d = defs[p.key] || {};
+    const eff = effectiveProduct(p.key);
+    return { key: p.key, name: c.name || d.name || p.key, title: eff ? eff.title : p.key, packages: eff ? eff.packages : [], enabled: productEnabled(p.key), dynamic: false, hash: p.hash };
+  });
+  dynamicProducts().forEach(function (d) {
+    list.push({ key: d.key, name: d.name, title: d.title, packages: d.packages, enabled: d.enabled !== false, dynamic: true, hash: d.hash, category: d.category, fieldLabel: d.fieldLabel });
+  });
+  return list;
+}
+function mgrFindProduct(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return null;
+  const list = mgrAllProducts();
+  return list.filter(function (p) { return p.key === q || p.hash === q; })[0] ||
+    list.filter(function (p) { return (p.name || '').toLowerCase() === q || (p.title || '').toLowerCase() === q; })[0] ||
+    list.filter(function (p) { return (p.name || '').toLowerCase().indexOf(q) !== -1; })[0] || null;
+}
+function mgrProductText(p) {
+  let t = '📦 ' + p.name + ' (' + p.key + ')' + (p.dynamic ? ' · bot-added' : '') + '\n' +
+    'অবস্থা: ' + (p.enabled ? '✅ চালু' : '⛔ বন্ধ') + (p.category ? ' · ' + p.category : '') + '\n';
+  if (!p.packages.length) t += 'Package নেই (free/checker হতে পারে)';
+  else t += p.packages.slice(0, 25).map(function (x, i) { return (i + 1) + '. ' + (x.label || x.name) + ' — ৳' + x.price; }).join('\n');
+  return t;
+}
+function mgrProductButtons(p) {
+  const rows = [
+    [{ text: p.enabled ? '⛔ বন্ধ করো' : '✅ চালু করো', callback_data: 'cmd:toggle:' + p.key }],
+    [{ text: '💰 Price বদলাও', callback_data: 'cmd:price:' + p.key }]
+  ];
+  if (p.dynamic) rows.push([{ text: '🗑️ Delete product', callback_data: 'cmd:delproduct:' + p.key }]);
+  rows.push([{ text: '⬅️ Products', callback_data: 'cmd:products' }]);
+  return rows;
+}
+function mgrSuggestText() {
+  const known = ['Mobile Legends', 'Roblox', 'Blood Strike', 'Honor of Kings', 'Genshin Impact', 'Valorant',
+    'TikTok Followers', 'TikTok Likes', 'Facebook Stars', 'Netflix', 'Spotify', 'Discord Nitro', 'Telegram Premium',
+    'Google Play', 'Steam Wallet', 'PlayStation', 'Xbox', 'Razer Gold', 'Bigo Live', 'Likee', 'Free Fire Evo Access'];
+  const have = mgrAllProducts().map(function (p) { return (p.name + ' ' + p.title).toLowerCase(); }).join(' | ');
+  const missing = known.filter(function (n) { return have.indexOf(n.toLowerCase()) === -1; });
+  const off = mgrAllProducts().filter(function (p) { return !p.enabled; });
+  const lines = ['💡 Product suggestions (শুধু পরামর্শ — নিজে add/price বসাবো না)'];
+  if (missing.length) lines.push('\nSite-এ নেই, add করা যেতে পারে:\n' + missing.slice(0, 12).map(function (n) { return '• ' + n; }).join('\n'));
+  if (off.length) lines.push('\nবন্ধ আছে:\n' + off.map(function (p) { return '• ' + p.name + ' (' + p.key + ')'; }).join('\n'));
+  const uid = effectiveProduct('uid'), wm = effectiveProduct('wm');
+  if (uid && wm) {
+    ['WEEKLY', 'MONTHLY'].forEach(function (name) {
+      const a = uid.packages.filter(function (x) { return x.name === name; })[0];
+      const b = wm.packages.filter(function (x) { return x.name === name; })[0];
+      if (a && b && Number(a.price) !== Number(b.price)) {
+        lines.push('\n⚠️ Price mismatch: ' + name + ' UID page-এ ৳' + a.price + ', Weekly/Monthly page-এ ৳' + b.price);
+      }
+    });
+  }
+  const stuck = mgrStuckOrders();
+  if (stuck.length) lines.push('\n⚠️ ' + stuck.length + 'টা order ৩০ মিনিটের বেশি PROCESSING — আগে ওগুলো দেখো।');
+  if (lines.length === 1) lines.push('\nএখন বড় কোনো gap চোখে পড়ছে না।');
+  lines.push('\nAdd করতে: product add লিখো।');
+  return lines.join('\n');
+}
+function mgrSettingsText() {
+  const T = config.texts || {};
+  const q = config.quick || DEFAULT_QUICK;
+  return '⚙️ Site settings\n' +
+    'Site name: ' + (T.siteName || 'Nickname (default)') + '\n' +
+    'Logo: ' + (config.logo ? 'custom বসানো' : 'default') + ' · Banner: ' + bannerList().length + 'টা\n' +
+    'Popup: ' + String(T.pop || '(default)').slice(0, 120) + '\n' +
+    'Support hours: ' + (T.hours || 'সকাল ৮টা থেকে রাত ১২টা') + '\n\n' +
+    'Quick links:\n' + q.map(function (x, i) { return (i + 1) + '. ' + x.label + ' — ' + (x.url || '(বসানো নেই)'); }).join('\n') + '\n\n' +
+    'বদলাতে লিখো:\n• settext siteName নতুন নাম\n• settext pop নতুন popup লেখা\n• setlink telegram https://t.me/...\n• setlink group https://t.me/...\n• setlink youtube https://youtube.com/@...\n• logo / banner লিখে ছবি পাঠাও';
+}
+function mgrSupplierText() {
+  const sy = fftSyncStatusView();
+  let t = '🔌 Supplier / Auto-sync\n';
+  t += 'FreFireTopup: ' + (!sy.configured ? 'API key বসানো নেই' : sy.ok ? '✅ sync ঠিক আছে' : '❌ sync ব্যর্থ (' + (sy.error || '') + ')') + '\n';
+  if (sy.at) t += 'শেষ sync: ' + new Date(sy.at).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' }) + '\n';
+  if (sy.counts && Object.keys(sy.counts).length) t += 'Sync package: ' + Object.keys(sy.counts).map(function (k) { return k.toUpperCase() + ' ' + sy.counts[k]; }).join(' · ') + '\n';
+  if (sy.added && sy.added.length) t += '🆕 নতুন: ' + sy.added.slice(0, 5).map(function (x) { return x.name + ' ৳' + x.price; }).join(', ') + '\n';
+  if (sy.updated && sy.updated.length) t += '🔄 দাম বদলেছে: ' + sy.updated.slice(0, 5).map(function (x) { return x.name + ' ৳' + x.from + '→৳' + x.price; }).join(', ') + '\n';
+  if (sy.removed && sy.removed.length) t += '🗑️ সরেছে: ' + sy.removed.slice(0, 5).map(function (x) { return x.name; }).join(', ') + '\n';
+  if (sy.unavailable && sy.unavailable.length) t += '⛔ Stock নেই: ' + sy.unavailable.slice(0, 5).map(function (x) { return x.name; }).join(', ') + '\n';
+  t += 'Vertex Bazaar: ' + (VERTEX_API_KEY ? 'API key বসানো আছে (সস্তা হলে আগে যাবে)' : 'API key বসানো নেই') + '\n';
+  t += 'Supplier wallet balance: existing API code-এ balance field পাওয়া যায় না, তাই অনুমান করে বলছি না।\n';
+  const failed = orders.filter(function (o) { return o.status === 'PROCESSING' && o.auto_note; }).slice(0, 5);
+  if (failed.length) t += '\n⚠️ Manual দেখতে হবে:\n' + failed.map(function (o) { return o.id + ' · ' + o.auto_note; }).join('\n');
+  return t;
+}
+
+// ----- confirm (risky কাজ) -----
+function mgrConfirm(ctx, preview, action, payload) {
+  const token = crypto.randomBytes(6).toString('hex');
+  mgrConfirms.set(token, { ctxKey: ctx.channel + ':' + ctx.userId, action: action, payload: payload || {}, expires: Date.now() + 10 * 60 * 1000 });
+  return {
+    text: preview + '\n\nঠিক থাকলে হ্যাঁ চাপো। ১০ মিনিটের মধ্যে confirm না করলে বাতিল হয়ে যাবে।',
+    buttons: [[{ text: '✅ হ্যাঁ, করো', callback_data: 'cf:' + token }, { text: '❌ না, বাতিল', callback_data: 'cx:' + token }]]
+  };
+}
+async function mgrExecuteConfirm(ctx, rec) {
+  const a = rec.action, pl = rec.payload || {};
+  if (a === 'order_status') {
+    const o = orders.filter(function (x) { return x.id === pl.id; })[0];
+    const r = setOrderStatusCore(o, pl.target);
+    mgrAudit(ctx, 'order_' + pl.target.toLowerCase(), pl.id + (r.note ? ' · ' + r.note : ''));
+    return (r.already ? 'আগেই করা ছিল: ' : 'হয়ে গেছে: ') + pl.id + ' → ' + pl.target + (r.note ? '\n' + r.note : '');
+  }
+  if (a === 'payment_approve' || a === 'payment_reject') {
+    const p = payments.filter(function (x) { return x.invoice_id === pl.invoice_id; })[0];
+    if (a === 'payment_approve') approveManualPaymentCore(p); else rejectManualPaymentCore(p);
+    mgrAudit(ctx, a, pl.invoice_id + ' ৳' + (p ? p.amount : ''));
+    return a === 'payment_approve' ? '✅ Payment approve হয়েছে, wallet-এ ৳' + p.amount + ' যোগ হয়েছে।' : '❌ Payment reject হয়েছে।';
+  }
+  if (a === 'product_add') {
+    const list = dynamicProducts().slice();
+    const dyn = sanitizeDynamicProduct(pl.product);
+    if (list.some(function (d) { return d.key === dyn.key; })) throw new Error('এই নামে product আগেই আছে');
+    const add = [];
+    if (pl.photoBuf) {
+      const buf = Buffer.from(pl.photoBuf, 'base64');
+      const ext = detectImage(buf);
+      if (!ext) throw new Error('ছবিটা ঠিক নেই');
+      dyn.image = 'img-' + dyn.key + '-' + Date.now() + '.' + ext;
+      add.push({ name: dyn.image, buf: buf });
+    }
+    list.push(dyn);
+    await commit(Object.assign({}, config, { dynamicProducts: list }), 'Manager bot add product ' + dyn.key, add, []);
+    mgrAudit(ctx, 'product_add', dyn.key + ' ' + dyn.name);
+    return '✅ Product add হয়েছে: ' + dyn.name + '\nSite-এ দেখো: ' + SITE_URL + '/#' + dyn.hash + '\nDelivery manual থাকবে।';
+  }
+  if (a === 'product_delete') {
+    const dyn = findDynamic(pl.key);
+    if (!dyn) throw new Error('Product পাওয়া যায়নি');
+    const list = dynamicProducts().filter(function (d) { return d.key !== pl.key; });
+    await commit(Object.assign({}, config, { dynamicProducts: list.length ? list : null }), 'Manager bot delete product ' + pl.key, [], dyn.image ? [dyn.image] : []);
+    mgrAudit(ctx, 'product_delete', pl.key);
+    return '🗑️ Product delete হয়েছে: ' + dyn.name;
+  }
+  if (a === 'product_toggle') {
+    const dyn = findDynamic(pl.key);
+    if (dyn) {
+      const list = dynamicProducts().map(function (d) { return d.key === pl.key ? Object.assign({}, d, { enabled: pl.enabled }) : d; });
+      await commit(Object.assign({}, config, { dynamicProducts: list }), 'Manager bot toggle ' + pl.key, [], []);
+    } else {
+      const prod = Object.assign({}, config.prod);
+      const cur = Object.assign({}, prod[pl.key]);
+      if (pl.enabled) delete cur.enabled; else cur.enabled = false;
+      const clean = sanitizeProd(cur);
+      if (Object.keys(clean).length) prod[pl.key] = clean; else delete prod[pl.key];
+      await commit(Object.assign({}, config, { prod: Object.keys(prod).length ? prod : null }), 'Manager bot toggle ' + pl.key, [], []);
+    }
+    mgrAudit(ctx, 'product_toggle', pl.key + ' ' + (pl.enabled ? 'on' : 'off'));
+    return pl.enabled ? '✅ Product চালু হয়েছে।' : '⛔ Product বন্ধ হয়েছে — home-এ দেখাবে না, order-ও নেবে না।';
+  }
+  if (a === 'price_edit') {
+    const dyn = findDynamic(pl.key);
+    if (dyn) {
+      const pkgs = dyn.packages.map(function (x, i) { return i === pl.index ? Object.assign({}, x, { price: pl.price }) : x; });
+      const list = dynamicProducts().map(function (d) { return d.key === pl.key ? Object.assign({}, d, { packages: pkgs }) : d; });
+      await commit(Object.assign({}, config, { dynamicProducts: list }), 'Manager bot price ' + pl.key, [], []);
+    } else {
+      const eff = effectiveProduct(pl.key);
+      if (!eff || !eff.packages[pl.index]) throw new Error('Package পাওয়া যায়নি');
+      const pkgs = eff.packages.map(function (x, i) {
+        return { label: x.label || x.name, name: x.name, price: i === pl.index ? pl.price : Number(x.price) || 0 };
+      });
+      const prod = Object.assign({}, config.prod);
+      prod[pl.key] = sanitizeProd(Object.assign({}, prod[pl.key], { packages: pkgs }));
+      await commit(Object.assign({}, config, { prod: prod }), 'Manager bot price ' + pl.key, [], []);
+    }
+    mgrAudit(ctx, 'price_edit', pl.key + ' #' + (pl.index + 1) + ' ৳' + pl.price);
+    return '✅ Price বদলে গেছে: ৳' + pl.price;
+  }
+  if (a === 'paymethod') {
+    let list = getPaymentMethods().map(function (m) { return Object.assign({}, m); });
+    const cur = list.filter(function (m) { return m.id === pl.id; })[0];
+    if (!cur) throw new Error('Payment method পাওয়া যায়নি');
+    list[list.indexOf(cur)] = cleanPaymentMethod(Object.assign({}, cur, pl.patch, { id: cur.id }));
+    await commit(Object.assign({}, config, { paymentMethods: list }), 'Manager bot payment method ' + pl.id, [], []);
+    mgrAudit(ctx, 'paymethod', pl.id + ' ' + JSON.stringify(pl.patch).slice(0, 120));
+    return '✅ Payment method update হয়েছে: ' + cur.name;
+  }
+  if (a === 'wallet_adjust') {
+    const u = findUserByEmail(pl.email) || users.filter(function (x) { return (x.username || '').toLowerCase() === String(pl.email).toLowerCase(); })[0];
+    if (!u) throw new Error('User পাওয়া যায়নি');
+    const next = Math.round((userBalance(u) + Number(pl.amount)) * 100) / 100;
+    if (next < 0) throw new Error('Balance ০-এর নিচে যাবে, করা যাবে না');
+    u.balance = next;
+    saveUsersLocal(); saveUsersRemote();
+    mgrAudit(ctx, 'wallet_adjust', pl.email + ' ' + (pl.amount > 0 ? '+' : '') + pl.amount + ' → ৳' + next);
+    return '✅ Wallet update: ' + (u.name || u.email) + ' এখন ৳' + next;
+  }
+  if (a === 'set_text') {
+    const T = Object.assign({}, config.texts);
+    if (pl.value) T[pl.id] = pl.value; else delete T[pl.id];
+    await commit(Object.assign({}, config, { texts: Object.keys(T).length ? T : null }), 'Manager bot text ' + pl.id, [], []);
+    mgrAudit(ctx, 'set_text', pl.id);
+    return '✅ Site text update হয়েছে।';
+  }
+  if (a === 'set_link') {
+    const q = (config.quick || DEFAULT_QUICK).map(function (x) { return Object.assign({}, x); });
+    q[pl.index] = { label: q[pl.index].label, url: cleanUrl(pl.url) };
+    await commit(Object.assign({}, config, { quick: sanitizeQuick(q) }), 'Manager bot quick link', [], []);
+    mgrAudit(ctx, 'set_link', q[pl.index].label);
+    return '✅ Link update হয়েছে: ' + q[pl.index].label;
+  }
+  if (a === 'set_image') {
+    const buf = Buffer.from(pl.photoBuf, 'base64');
+    const ext = detectImage(buf);
+    if (!ext) throw new Error('ছবিটা ঠিক নেই');
+    if (pl.kind === 'banner') {
+      const list = bannerList().slice();
+      if (list.length >= MAX_BANNERS) throw new Error('সর্বোচ্চ ' + MAX_BANNERS + 'টি banner');
+      const fname = 'banner-' + Date.now() + '.' + ext;
+      list.push(fname);
+      await commit(Object.assign({}, config, { banners: list }), 'Manager bot add banner', [{ name: fname, buf: buf }], []);
+      mgrAudit(ctx, 'banner_add', fname);
+      return '✅ Banner add হয়েছে।';
+    }
+    const kind = IMAGES[pl.kind];
+    if (!kind) throw new Error('ভুল ধরন');
+    const fname = kind.prefix + '-' + Date.now() + '.' + ext;
+    const old = imgGet(config, pl.kind);
+    const next = Object.assign({}, config);
+    imgSet(next, pl.kind, fname);
+    await commit(next, 'Manager bot update ' + kind.prefix, [{ name: fname, buf: buf }], old ? [old] : []);
+    mgrAudit(ctx, 'image_update', pl.kind);
+    return '✅ ছবি update হয়েছে।';
+  }
+  throw new Error('অজানা কাজ');
+}
+
+// ----- guided flow (product add / price / ছবি) -----
+function mgrSessionKey(ctx) { return ctx.channel + ':' + ctx.userId; }
+function mgrSetSession(ctx, sess) {
+  sess.expires = Date.now() + 30 * 60 * 1000;
+  mgrSessions.set(mgrSessionKey(ctx), sess);
+}
+function mgrGetSession(ctx) {
+  const s = mgrSessions.get(mgrSessionKey(ctx));
+  if (!s || s.expires < Date.now()) { mgrSessions.delete(mgrSessionKey(ctx)); return null; }
+  return s;
+}
+function mgrParsePackages(text) {
+  const lines = String(text || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+  if (!lines.length) throw new Error('Package লিখো, যেমন:\n100 Diamond=85\n200 Diamond=165');
+  return sanitizePackages(lines.map(function (line) {
+    const m = line.match(/^(.+?)\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)$/);
+    if (!m) throw new Error('এই লাইনটা বুঝিনি: ' + line + '\nFormat: নাম=টাকা');
+    return { label: m[1].trim(), name: m[1].trim(), price: Number(m[2]) };
+  }));
+}
+async function mgrDownloadPhoto(ctx, photo) {
+  // photo: {fileId} Telegram, {mediaId} WhatsApp
+  if (ctx.channel === 'telegram' && photo.fileId) {
+    const info = await mgrFetchJson(TELEGRAM_API_BASE + '/bot' + TELEGRAM_BOT_TOKEN + '/getFile?file_id=' + encodeURIComponent(photo.fileId));
+    const filePath = info && info.result && info.result.file_path;
+    if (!filePath) throw new Error('ছবি পাওয়া যায়নি');
+    const r = await fetch(TELEGRAM_API_BASE + '/file/bot' + TELEGRAM_BOT_TOKEN + '/' + filePath, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('ছবি download হয়নি');
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > MAX_UPLOAD_BYTES) throw new Error('ছবি ৩MB-এর বেশি বড়');
+    if (!detectImage(buf)) throw new Error('শুধু PNG/JPG/WEBP ছবি দাও');
+    return buf;
+  }
+  if (ctx.channel === 'whatsapp' && photo.mediaId) {
+    const info = await mgrFetchJson(WHATSAPP_API_BASE + '/' + encodeURIComponent(photo.mediaId), {
+      headers: { Authorization: 'Bearer ' + WHATSAPP_ACCESS_TOKEN }
+    });
+    if (!info || !info.url) throw new Error('ছবি পাওয়া যায়নি');
+    const r = await fetch(info.url, { headers: { Authorization: 'Bearer ' + WHATSAPP_ACCESS_TOKEN }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('ছবি download হয়নি');
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > MAX_UPLOAD_BYTES) throw new Error('ছবি ৩MB-এর বেশি বড়');
+    if (!detectImage(buf)) throw new Error('শুধু PNG/JPG/WEBP ছবি দাও');
+    return buf;
+  }
+  throw new Error('ছবি পাওয়া যায়নি');
+}
+async function mgrSessionStep(ctx, sess, text, photo) {
+  const d = sess.data || (sess.data = {});
+  const low = String(text || '').trim().toLowerCase();
+  if (low === 'cancel' || low === 'বাতিল') { mgrSessions.delete(mgrSessionKey(ctx)); return 'বাতিল হয়েছে।'; }
+  if (sess.flow === 'add_product') {
+    if (sess.step === 'name') {
+      if (!text || text.trim().length < 2) return 'Product-এর নাম লিখো (যেমন: Mobile Legends)। বাতিল করতে cancel লিখো।';
+      d.name = text.trim().slice(0, 80);
+      sess.step = 'category'; mgrSetSession(ctx, sess);
+      return { text: 'Category কোনটা?', buttons: [
+        [{ text: 'GAMES', callback_data: 'cat:GAMES' }, { text: 'DIGITAL COINS', callback_data: 'cat:DIGITAL COINS' }],
+        [{ text: 'SUBSCRIPTION', callback_data: 'cat:SUBSCRIPTION' }, { text: 'MORE PRODUCTS', callback_data: 'cat:MORE PRODUCTS' }]
+      ] };
+    }
+    if (sess.step === 'category') {
+      d.category = (text || 'MORE PRODUCTS').trim().slice(0, 60) || 'MORE PRODUCTS';
+      sess.step = 'packages'; mgrSetSession(ctx, sess);
+      return 'Package গুলো এক লাইনে একটা করে লিখো:\n100 Diamond=85\n200 Diamond=165';
+    }
+    if (sess.step === 'packages') {
+      d.packages = mgrParsePackages(text);
+      sess.step = 'field'; mgrSetSession(ctx, sess);
+      return { text: 'Customer-এর কাছ থেকে কি নেবে?', buttons: [
+        [{ text: 'Player ID', callback_data: 'field:Player ID' }, { text: 'UID', callback_data: 'field:UID' }],
+        [{ text: 'WhatsApp Number', callback_data: 'field:WhatsApp Number' }, { text: 'Email', callback_data: 'field:Email' }]
+      ] };
+    }
+    if (sess.step === 'field') {
+      d.fieldLabel = (text || 'Player ID').trim().slice(0, 80);
+      sess.step = 'rules'; mgrSetSession(ctx, sess);
+      return 'Rules লিখো (এক লাইনে একটা), না থাকলে skip লিখো।';
+    }
+    if (sess.step === 'rules') {
+      d.rules = low === 'skip' ? [] : String(text || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 20);
+      sess.step = 'photo'; mgrSetSession(ctx, sess);
+      return 'এখন product-এর ছবি পাঠাও, না থাকলে skip লিখো।';
+    }
+    if (sess.step === 'photo') {
+      if (photo) {
+        const buf = await mgrDownloadPhoto(ctx, photo);
+        d.photoBuf = buf.toString('base64');
+      } else if (low !== 'skip') {
+        return 'ছবি পাঠাও, অথবা skip লিখো।';
+      }
+      mgrSessions.delete(mgrSessionKey(ctx));
+      const slug = d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || ('product-' + Date.now().toString(36));
+      let key = 'dyn-' + slug, n = 2;
+      while (findDynamic(key) || PRODUCTS.some(function (p) { return p.hash === key; })) key = 'dyn-' + slug + '-' + (n++);
+      const product = { key: key, name: d.name, title: d.name.toUpperCase(), category: d.category, fieldLabel: d.fieldLabel, packages: d.packages, rules: d.rules, image: '', enabled: true, created_at: Date.now() };
+      const preview = '➕ নতুন product preview\nনাম: ' + product.name + '\nCategory: ' + product.category + '\nField: ' + product.fieldLabel +
+        '\nPackage:\n' + product.packages.map(function (x) { return '• ' + x.label + ' — ৳' + x.price; }).join('\n') +
+        '\nছবি: ' + (d.photoBuf ? 'দেওয়া হয়েছে' : 'নেই (default icon)') + '\nDelivery: manual';
+      return mgrConfirm(ctx, preview, 'product_add', { product: product, photoBuf: d.photoBuf || '' });
+    }
+  }
+  if (sess.flow === 'price_edit') {
+    if (sess.step === 'index') {
+      const idx = Number(text) - 1;
+      const p = mgrFindProduct(d.key);
+      if (!p || !p.packages[idx]) return 'ঠিক নম্বর দাও (1-' + (p ? p.packages.length : 0) + ')।';
+      d.index = idx;
+      sess.step = 'price'; mgrSetSession(ctx, sess);
+      return p.packages[idx].label + ' — এখন ৳' + p.packages[idx].price + '\nনতুন price কত? শুধু টাকার অঙ্ক লিখো।';
+    }
+    if (sess.step === 'price') {
+      const price = Number(text);
+      if (!Number.isFinite(price) || price < 0) return 'ঠিক price লিখো, যেমন 90';
+      mgrSessions.delete(mgrSessionKey(ctx));
+      const p = mgrFindProduct(d.key);
+      return mgrConfirm(ctx, '💰 Price বদল\n' + p.name + ' — ' + p.packages[d.index].label + '\n৳' + p.packages[d.index].price + ' → ৳' + price,
+        'price_edit', { key: d.key, index: d.index, price: price });
+    }
+  }
+  if (sess.flow === 'set_image') {
+    if (!photo) return 'ছবি পাঠাও, বাতিল করতে cancel লিখো।';
+    const buf = await mgrDownloadPhoto(ctx, photo);
+    mgrSessions.delete(mgrSessionKey(ctx));
+    return mgrConfirm(ctx, '🖼️ ' + (d.kind === 'banner' ? 'নতুন banner add' : d.kind + ' ছবি বদল') + ' করবে?', 'set_image', { kind: d.kind, photoBuf: buf.toString('base64') });
+  }
+  mgrSessions.delete(mgrSessionKey(ctx));
+  return mgrMenu();
+}
+
+// ----- মূল command engine (Telegram + WhatsApp একই) -----
+async function mgrCommand(ctx, rawText, photo, callbackData) {
+  if (!manager) loadManager();
+  let text = String(rawText || '').trim();
+  // WhatsApp-এ button-এর বদলে নম্বর পাঠালে আগের options থেকে নেওয়া হয়
+  if (!callbackData && ctx.channel === 'whatsapp' && /^[0-9]{1,2}$/.test(text)) {
+    const saved = mgrWaOptions.get(mgrDigits(ctx.userId));
+    if (saved && Date.now() - saved.at < 30 * 60 * 1000 && saved.options[Number(text) - 1]) {
+      callbackData = saved.options[Number(text) - 1];
+      text = '';
+    }
+  }
+  // Pairing
+  const pairMatch = text.match(/^\/?pair\s+([A-Za-z0-9-]{4,20})$/i);
+  if (pairMatch) {
+    const hash = crypto.createHash('sha256').update(pairMatch[1].toUpperCase()).digest('hex');
+    if (!manager.pairHash || manager.pairExpires < Date.now() || (manager.pairAttempts || 0) >= 5 || !safeEq(hash, manager.pairHash)) {
+      manager.pairAttempts = (manager.pairAttempts || 0) + 1;
+      if (manager.pairAttempts >= 5) { manager.pairHash = ''; manager.pairExpires = 0; }
+      saveManager();
+      return 'Pairing code ঠিক নেই বা মেয়াদ শেষ। Admin panel → Manager Bot থেকে নতুন code নাও।';
+    }
+    if (ctx.channel === 'telegram') { manager.telegramUserId = String(ctx.userId); manager.telegramChatId = String(ctx.chatId || ctx.userId); }
+    else manager.whatsappNumber = mgrDigits(ctx.userId);
+    manager.pairHash = ''; manager.pairExpires = 0; manager.pairAttempts = 0;
+    saveManager();
+    mgrAudit(ctx, 'pair', ctx.channel);
+    return { text: '✅ Pair হয়ে গেছে! এখন থেকে শুধু তুমিই আমাকে command দিতে পারবে।\n\n' + mgrDashboardText(), buttons: mgrMenu().buttons };
+  }
+  if (!mgrAuthorized(ctx)) {
+    return 'এই bot শুধু site admin-এর জন্য। Admin panel → Manager Bot থেকে pairing code নিয়ে লিখো: /pair CODE';
+  }
+  // Confirm / cancel button
+  if (callbackData && (callbackData.indexOf('cf:') === 0 || callbackData.indexOf('cx:') === 0)) {
+    const token = callbackData.slice(3);
+    const rec = mgrConfirms.get(token);
+    if (!rec || rec.expires < Date.now() || rec.ctxKey !== mgrSessionKey(ctx)) return 'এই confirm-এর মেয়াদ শেষ, আবার command দাও।';
+    mgrConfirms.delete(token);
+    if (callbackData.indexOf('cx:') === 0) { mgrAudit(ctx, 'confirm_cancel', rec.action); return 'বাতিল হয়েছে, কিছু বদলাইনি।'; }
+    return await mgrExecuteConfirm(ctx, rec);
+  }
+  // Guided flow চললে সেটাই আগে
+  const sess = mgrGetSession(ctx);
+  if (callbackData && sess && sess.flow === 'add_product' && sess.step === 'category' && callbackData.indexOf('cat:') === 0) {
+    return await mgrSessionStep(ctx, sess, callbackData.slice(4), null);
+  }
+  if (callbackData && sess && sess.flow === 'add_product' && sess.step === 'field' && callbackData.indexOf('field:') === 0) {
+    return await mgrSessionStep(ctx, sess, callbackData.slice(6), null);
+  }
+  if (sess && (text || photo)) return await mgrSessionStep(ctx, sess, text, photo);
+  if (photo && !text) return 'ছবি পেয়েছি। Logo বদলাতে logo, banner add করতে banner, product add করতে product add লিখো।';
+
+  let cmd = '';
+  if (callbackData && callbackData.indexOf('cmd:') === 0) cmd = callbackData.slice(4);
+  const low = text.toLowerCase();
+  const ordMatch = text.toUpperCase().match(/ORD-\d{4,}/);
+
+  if (cmd === 'dashboard' || /dashboard|আজকের অর্ডার|ajker order|today|সারাদিন|হিসাব/.test(low)) {
+    return { text: mgrDashboardText(), buttons: mgrMenu().buttons };
+  }
+  if (cmd === 'help' || /^\/?(help|menu|start)$/.test(low) || low === 'মেনু') return mgrMenu();
+  if (cmd === 'pending' || /pending order|আটকে|stuck/.test(low)) {
+    const list = mgrPendingOrders();
+    if (!list.length) return '✅ Pending order নেই, সব শেষ!';
+    return {
+      text: '⏳ Pending order ' + list.length + 'টা (পুরানো আগে):\n' + list.slice(0, 15).map(mgrOrderLine).join('\n') + '\n\nDetail দেখতে order নম্বর লিখো, যেমন ' + list[0].id,
+      buttons: list.slice(0, 5).map(function (o) { return [{ text: o.id + ' · ৳' + o.price, callback_data: 'cmd:order:' + o.id }]; })
+    };
+  }
+  if (cmd === 'recent' || /recent order|শেষ অর্ডার|সব অর্ডার/.test(low)) {
+    const list = orders.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, 15);
+    if (!list.length) return 'এখনো কোনো order আসেনি।';
+    return { text: '🛒 শেষ order গুলো:\n' + list.map(mgrOrderLine).join('\n'), buttons: list.slice(0, 5).map(function (o) { return [{ text: o.id, callback_data: 'cmd:order:' + o.id }]; }) };
+  }
+  if ((cmd && cmd.indexOf('order:') === 0) || ordMatch) {
+    const id = cmd && cmd.indexOf('order:') === 0 ? cmd.slice(6) : ordMatch[0];
+    const o = orders.filter(function (x) { return x.id === id; })[0];
+    if (!o) return 'Order পাওয়া যায়নি: ' + id;
+    const pub = publicOrder(o, true);
+    let t = '🛒 ' + o.id + '\n' + (o.product || '') + ' — ' + (o.package || '') + ' · ৳' + o.price + '\n' +
+      'Status: ' + o.status + ' · ' + (o.pay_method || '') + '\nCustomer: ' + (o.name || o.username || '') + (o.email ? ' · ' + o.email : '') + '\n' +
+      pub.fields.map(function (f) { return f.label + ': ' + f.value; }).join('\n');
+    if (o.auto_note) t += '\n⚠️ ' + o.auto_note;
+    if (o.auto_supplier) t += '\nSupplier: ' + o.auto_supplier;
+    const buttons = [];
+    if (o.status === 'PROCESSING') buttons.push([
+      { text: '✅ Complete করো', callback_data: 'cmd:ordstatus:' + o.id + ':COMPLETED' },
+      { text: '❌ Reject করো', callback_data: 'cmd:ordstatus:' + o.id + ':REJECTED' }
+    ]);
+    return { text: t, buttons: buttons };
+  }
+  if (cmd && cmd.indexOf('ordstatus:') === 0) {
+    const parts = cmd.split(':');
+    const o = orders.filter(function (x) { return x.id === parts[1]; })[0];
+    if (!o) return 'Order পাওয়া যায়নি।';
+    return mgrConfirm(ctx, (parts[2] === 'COMPLETED' ? '✅ Order complete' : '❌ Order reject') + '\n' + mgrOrderLine(o) +
+      (parts[2] === 'REJECTED' && o.pay_method === 'Wallet Pay' ? '\nWallet-এ ৳' + o.price + ' ফেরত যাবে।' : ''),
+      'order_status', { id: o.id, target: parts[2] });
+  }
+  if (cmd === 'payments' || /pending payment|payment pending|পেমেন্ট/.test(low)) {
+    const list = payments.filter(function (p) { return p.status === 'PENDING' && (p.source || '') === 'manual'; })
+      .slice().sort(function (a, b) { return (a.date || 0) - (b.date || 0); });
+    if (!list.length) return '✅ Pending manual payment নেই।';
+    return {
+      text: '💳 Pending manual payment ' + list.length + 'টা:\n' + list.slice(0, 10).map(function (p, i) {
+        return (i + 1) + '. ৳' + p.amount + ' · ' + (p.method || '') + ' · TrxID ' + (p.transaction_id || '') + ' · ' + (p.name || p.email || '');
+      }).join('\n') + '\n\nApprove করার আগে নিজের app-এ টাকা এসেছে কিনা দেখে নাও।',
+      buttons: list.slice(0, 4).map(function (p) {
+        return [
+          { text: '✅ Approve ৳' + p.amount, callback_data: 'cmd:payapprove:' + p.invoice_id },
+          { text: '❌ Reject', callback_data: 'cmd:payreject:' + p.invoice_id }
+        ];
+      })
+    };
+  }
+  if (cmd && (cmd.indexOf('payapprove:') === 0 || cmd.indexOf('payreject:') === 0)) {
+    const approve = cmd.indexOf('payapprove:') === 0;
+    const inv = cmd.slice(approve ? 11 : 10);
+    const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+    if (!p) return 'Payment পাওয়া যায়নি।';
+    return mgrConfirm(ctx, (approve ? '✅ Payment approve' : '❌ Payment reject') + '\n৳' + p.amount + ' · ' + (p.method || '') +
+      ' · TrxID ' + (p.transaction_id || '') + '\nCustomer: ' + (p.name || p.email || '') +
+      (approve ? '\nWallet-এ টাকা যোগ হবে। নিজের app-এ টাকা দেখেছো তো?' : ''),
+      approve ? 'payment_approve' : 'payment_reject', { invoice_id: inv });
+  }
+  if (cmd === 'addproduct' || /product add|add product|নতুন প্রোডাক্ট|প্রোডাক্ট যোগ/.test(low)) {
+    mgrSetSession(ctx, { flow: 'add_product', step: 'name', data: {} });
+    return '➕ নতুন product add করি।\nProduct-এর নাম লিখো (যেমন: Mobile Legends)। বাতিল করতে cancel লিখো।';
+  }
+  if (cmd === 'products' || /product list|সব প্রোডাক্ট|প্রোডাক্ট লিস্ট/.test(low)) {
+    const list = mgrAllProducts();
+    return {
+      text: '📦 Product ' + list.length + 'টা:\n' + list.map(function (p) {
+        return (p.enabled ? '✅' : '⛔') + ' ' + p.name + ' (' + p.key + ')' +
+          (p.packages.length ? ' · ৳' + Math.min.apply(null, p.packages.map(function (x) { return Number(x.price) || 0; })) + ' থেকে' : '');
+      }).join('\n') + '\n\nDetail: product uid — এভাবে লিখো।',
+      buttons: [[{ text: '➕ Product Add', callback_data: 'cmd:addproduct' }]]
+    };
+  }
+  if (cmd && cmd.indexOf('toggle:') === 0) {
+    const p = mgrFindProduct(cmd.slice(7));
+    if (!p) return 'Product পাওয়া যায়নি।';
+    return mgrConfirm(ctx, (p.enabled ? '⛔ Product বন্ধ' : '✅ Product চালু') + '\n' + p.name + ' (' + p.key + ')',
+      'product_toggle', { key: p.key, enabled: !p.enabled });
+  }
+  if (cmd && cmd.indexOf('delproduct:') === 0) {
+    const p = mgrFindProduct(cmd.slice(11));
+    if (!p || !p.dynamic) return 'শুধু bot দিয়ে add করা product delete করা যায়।';
+    return mgrConfirm(ctx, '🗑️ Product delete\n' + p.name + ' (' + p.key + ')\nSite থেকে পুরো মুছে যাবে।',
+      'product_delete', { key: p.key });
+  }
+  if (cmd && cmd.indexOf('price:') === 0) {
+    const p = mgrFindProduct(cmd.slice(6));
+    if (!p || !p.packages.length) return 'এই product-এর package নেই।';
+    mgrSetSession(ctx, { flow: 'price_edit', step: 'index', data: { key: p.key } });
+    return mgrProductText(p) + '\n\nকোন package-এর price বদলাবে? নম্বর লিখো।';
+  }
+  const priceCmd = text.match(/^price\s+(\S+)\s+"([^"]+)"\s+([0-9]+(?:\.[0-9]+)?)$/i) ||
+    text.match(/^price\s+(\S+)\s+(.+?)\s+([0-9]+(?:\.[0-9]+)?)$/i);
+  if (priceCmd) {
+    const p = mgrFindProduct(priceCmd[1]);
+    if (!p) return 'Product পাওয়া যায়নি: ' + priceCmd[1];
+    const idx = p.packages.findIndex(function (x) {
+      return x.name.toLowerCase() === priceCmd[2].trim().toLowerCase() || (x.label || '').toLowerCase() === priceCmd[2].trim().toLowerCase();
+    });
+    if (idx === -1) return 'Package পাওয়া যায়নি।\n' + mgrProductText(p);
+    return mgrConfirm(ctx, '💰 Price বদল\n' + p.name + ' — ' + p.packages[idx].label + '\n৳' + p.packages[idx].price + ' → ৳' + priceCmd[3],
+      'price_edit', { key: p.key, index: idx, price: Number(priceCmd[3]) });
+  }
+  const prodCmd = text.match(/^product\s+(.+)$/i);
+  if (prodCmd) {
+    const p = mgrFindProduct(prodCmd[1]);
+    if (!p) return 'Product পাওয়া যায়নি: ' + prodCmd[1] + '\nproduct list লিখে সব দেখো।';
+    return { text: mgrProductText(p), buttons: mgrProductButtons(p) };
+  }
+  if (/payment method|পেমেন্ট মাধ্যম/.test(low)) {
+    const list = getPaymentMethods();
+    return {
+      text: '💳 Payment methods:\n' + list.map(function (m) {
+        return (m.enabled ? '✅' : '⛔') + ' ' + m.name + ' (' + m.id + ') · ' + m.type + (m.details ? ' · ' + m.details : '');
+      }).join('\n') + '\n\nNumber বদলাতে: number bkash 01XXXXXXXXX\nOn/off: method bkash off',
+      buttons: list.slice(0, 5).map(function (m) {
+        return [{ text: (m.enabled ? '⛔ ' : '✅ ') + m.name, callback_data: 'cmd:methodtoggle:' + m.id }];
+      })
+    };
+  }
+  if (cmd && cmd.indexOf('methodtoggle:') === 0) {
+    const m = getPaymentMethods().filter(function (x) { return x.id === cmd.slice(13); })[0];
+    if (!m) return 'Method পাওয়া যায়নি।';
+    return mgrConfirm(ctx, (m.enabled ? '⛔ Payment method বন্ধ' : '✅ Payment method চালু') + '\n' + m.name,
+      'paymethod', { id: m.id, patch: { enabled: !m.enabled } });
+  }
+  const numCmd = text.match(/^number\s+(\S+)\s+(.+)$/i);
+  if (numCmd) {
+    const m = getPaymentMethods().filter(function (x) { return x.id === numCmd[1].toLowerCase(); })[0];
+    if (!m) return 'Method পাওয়া যায়নি। payment methods লিখে list দেখো।';
+    return mgrConfirm(ctx, '💳 Payment number/details বদল\n' + m.name + '\nআগে: ' + (m.details || '(খালি)') + '\nএখন: ' + numCmd[2].trim(),
+      'paymethod', { id: m.id, patch: { details: numCmd[2].trim().slice(0, 500) } });
+  }
+  const methodCmd = text.match(/^method\s+(\S+)\s+(on|off)$/i);
+  if (methodCmd) {
+    const m = getPaymentMethods().filter(function (x) { return x.id === methodCmd[1].toLowerCase(); })[0];
+    if (!m) return 'Method পাওয়া যায়নি।';
+    return mgrConfirm(ctx, (methodCmd[2] === 'on' ? '✅ চালু' : '⛔ বন্ধ') + ': ' + m.name,
+      'paymethod', { id: m.id, patch: { enabled: methodCmd[2] === 'on' } });
+  }
+  if (cmd === 'users' || /^users$|ইউজার/.test(low)) {
+    const list = users.slice(0, 15);
+    return '👥 মোট user: ' + users.length + 'জন\n' + list.map(function (u, i) {
+      return (i + 1) + '. ' + (u.name || u.username || '—') + (u.email ? ' · ' + u.email : '') + ' · wallet ৳' + userBalance(u);
+    }).join('\n') + '\n\nWallet বদলাতে: wallet email@example.com +100';
+  }
+  const walletCmd = text.match(/^wallet\s+(\S+)\s+([+-][0-9]+(?:\.[0-9]+)?)$/i);
+  if (walletCmd) {
+    const u = findUserByEmail(walletCmd[1]) || users.filter(function (x) { return (x.username || '').toLowerCase() === walletCmd[1].toLowerCase(); })[0];
+    if (!u) return 'User পাওয়া যায়নি: ' + walletCmd[1];
+    return mgrConfirm(ctx, '👛 Wallet বদল\n' + (u.name || u.email) + '\nএখন ৳' + userBalance(u) + ' → ৳' + (userBalance(u) + Number(walletCmd[2])),
+      'wallet_adjust', { email: walletCmd[1], amount: Number(walletCmd[2]) });
+  }
+  if (cmd === 'settings' || /settings|সেটিং/.test(low)) return mgrSettingsText();
+  const textCmd = text.match(/^settext\s+(\S+)\s+([\s\S]+)$/i);
+  if (textCmd) {
+    const t = TEXTS.filter(function (x) { return x.id === textCmd[1]; })[0];
+    if (!t) return 'Field পাওয়া যায়নি। যেগুলো আছে: ' + TEXTS.map(function (x) { return x.id; }).join(', ');
+    let v = textCmd[2].trim().slice(0, t.max);
+    if (t.url) v = cleanUrl(v);
+    return mgrConfirm(ctx, '⚙️ ' + t.label + ' বদল\nএখন: ' + v, 'set_text', { id: t.id, value: v });
+  }
+  const linkCmd = text.match(/^setlink\s+(telegram|group|youtube)\s+(\S+)$/i);
+  if (linkCmd) {
+    const idx = { telegram: 0, group: 1, youtube: 2 }[linkCmd[1].toLowerCase()];
+    return mgrConfirm(ctx, '🔗 Link বদল\n' + linkCmd[1] + ' → ' + linkCmd[2], 'set_link', { index: idx, url: linkCmd[2] });
+  }
+  if (/^logo$/i.test(low) || /^banner$/i.test(low)) {
+    mgrSetSession(ctx, { flow: 'set_image', step: 'photo', data: { kind: low } });
+    return low === 'logo' ? 'নতুন logo-র ছবি পাঠাও।' : 'নতুন banner-এর ছবি পাঠাও।';
+  }
+  if (cmd === 'supplier' || /supplier|sync|সাপ্লায়ার/.test(low)) return mgrSupplierText();
+  if (cmd === 'suggest' || /suggest|পরামর্শ|কি add|কী add/.test(low)) return mgrSuggestText();
+  if (/^alerts?\s+(on|off)$/i.test(low)) {
+    const on = /on$/i.test(low);
+    MANAGER_ALERT_TYPES.forEach(function (t) { manager.alerts[t] = on; });
+    saveManager();
+    mgrAudit(ctx, 'alerts_' + (on ? 'on' : 'off'), '');
+    return on ? '🔔 সব alert চালু।' : '🔕 সব alert বন্ধ।';
+  }
+  return { text: 'এটা বুঝিনি।\n\n' + mgrHelpText(), buttons: mgrMenu().buttons };
+}
+
+// ----- webhook handler -----
+async function handleManagerTelegram(req, res) {
+  // Secret ছাড়া webhook নেওয়া হয় না — নইলে কেউ fake paired ID পাঠিয়ে command দিতে পারতো
+  if (!TELEGRAM_WEBHOOK_SECRET) return sendJson(res, 503, { error: 'TELEGRAM_WEBHOOK_SECRET not set' });
+  const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  if (!safeEq(got, TELEGRAM_WEBHOOK_SECRET)) return sendJson(res, 401, { error: 'unauthorized' });
+  let body;
+  try { body = await readJson(req, 256 * 1024); } catch (e) { return sendJson(res, 200, { ok: true }); }
+  sendJson(res, 200, { ok: true });
+  try {
+    if (body.callback_query) {
+      const cq = body.callback_query;
+      const ctx = { channel: 'telegram', userId: String(cq.from && cq.from.id || ''), chatId: String(cq.message && cq.message.chat && cq.message.chat.id || cq.from.id) };
+      await tgAnswerCallback(cq.id, '');
+      let reply;
+      try { reply = await mgrCommand(ctx, '', null, String(cq.data || '')); }
+      catch (e) { reply = '⚠️ ' + ((e && e.message) || 'কিছু একটা সমস্যা হয়েছে'); }
+      await mgrReply(ctx, reply);
+      return;
+    }
+    const msg = body.message || body.edited_message;
+    if (!msg || !msg.from) return;
+    const ctx = { channel: 'telegram', userId: String(msg.from.id), chatId: String(msg.chat && msg.chat.id || msg.from.id) };
+    let photo = null;
+    if (Array.isArray(msg.photo) && msg.photo.length) photo = { fileId: msg.photo[msg.photo.length - 1].file_id };
+    let reply;
+    try { reply = await mgrCommand(ctx, msg.text || msg.caption || '', photo, null); }
+    catch (e) { reply = '⚠️ ' + ((e && e.message) || 'কিছু একটা সমস্যা হয়েছে'); }
+    await mgrReply(ctx, reply);
+  } catch (e) {
+    console.log('[Manager telegram] ' + ((e && e.message) || e));
+  }
+}
+async function handleManagerWhatsApp(req, res, query) {
+  if (req.method === 'GET') {
+    const mode = query.get('hub.mode'), token = query.get('hub.verify_token'), challenge = query.get('hub.challenge');
+    if (mode === 'subscribe' && WHATSAPP_VERIFY_TOKEN && token && safeEq(token, WHATSAPP_VERIFY_TOKEN)) {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(challenge || '');
+    }
+    return sendJson(res, 403, { error: 'verify failed' });
+  }
+  const raw = await readBody(req, 512 * 1024);
+  if (!WHATSAPP_APP_SECRET) return sendJson(res, 503, { error: 'WHATSAPP_APP_SECRET not set' });
+  const sig = String(req.headers['x-hub-signature-256'] || '');
+  const expect = 'sha256=' + crypto.createHmac('sha256', WHATSAPP_APP_SECRET).update(raw).digest('hex');
+  if (!safeEq(sig, expect)) return sendJson(res, 401, { error: 'bad signature' });
+  let body = {};
+  try { body = JSON.parse(raw || '{}'); } catch (e) {}
+  sendJson(res, 200, { ok: true });
+  try {
+    const entries = Array.isArray(body.entry) ? body.entry : [];
+    for (const entry of entries) {
+      for (const change of (entry.changes || [])) {
+        const msgs = (change.value && change.value.messages) || [];
+        for (const msg of msgs) {
+          const ctx = { channel: 'whatsapp', userId: String(msg.from || ''), chatId: String(msg.from || '') };
+          let text = '';
+          let photo = null;
+          if (msg.type === 'text') text = (msg.text && msg.text.body) || '';
+          else if (msg.type === 'image') { photo = { mediaId: msg.image && msg.image.id }; text = (msg.image && msg.image.caption) || ''; }
+          else if (msg.type === 'interactive') {
+            const inter = msg.interactive || {};
+            text = (inter.button_reply && (inter.button_reply.id || inter.button_reply.title)) ||
+              (inter.list_reply && (inter.list_reply.id || inter.list_reply.title)) || '';
+          }
+          let reply;
+          try { reply = await mgrCommand(ctx, text, photo, null); }
+          catch (e) { reply = '⚠️ ' + ((e && e.message) || 'কিছু একটা সমস্যা হয়েছে'); }
+          await mgrReply(ctx, reply);
+        }
+      }
+    }
+  } catch (e) {
+    console.log('[Manager whatsapp] ' + ((e && e.message) || e));
+  }
+}
+
+// ----- monitoring: health check + daily summary -----
+function managerHealthCheck() {
+  try {
+    if (!manager) loadManager();
+    manager.lastHealthAt = Date.now();
+    const stuck = mgrStuckOrders();
+    if (stuck.length) {
+      managerAlert('stuck', '⚠️ ' + stuck.length + 'টা order ৩০ মিনিটের বেশি PROCESSING:\n' + stuck.slice(0, 5).map(mgrOrderLine).join('\n'),
+        'stuck:' + stuck.map(function (o) { return o.id; }).join(','));
+    }
+    const payOld = payments.filter(function (p) {
+      return p.status === 'PENDING' && (p.source || '') === 'manual' && Date.now() - (p.date || 0) > 30 * 60 * 1000;
+    });
+    if (payOld.length) {
+      managerAlert('payment_pending', '💳 ' + payOld.length + 'টা manual payment ৩০ মিনিটের বেশি pending আছে।',
+        'payold:' + payOld.map(function (p) { return p.invoice_id; }).join(','));
+    }
+    loadFftSync();
+    if (FREFIRETOPUP_API_KEY && fftSync && !fftSync.ok) {
+      managerAlert('health', '⚠️ FreFireTopup auto-sync ব্যর্থ (' + (fftSync.error || '') + ') — আগের price-ই site-এ আছে।',
+        'fftsync:' + (fftSync.at || 0));
+    }
+    if (USE_GH && !storage.ok) {
+      managerAlert('health', '⚠️ GitHub storage সংযোগ নেই: ' + (storage.error || '') + '\nAdmin save আটকে যেতে পারে।', 'ghstorage');
+    }
+    // Daily summary (Asia/Dhaka)
+    const o = dhakaParts();
+    const todayKey = o.year + '-' + o.month + '-' + o.day;
+    const nowHm = o.hour + ':' + o.minute;
+    const want = manager.dailyTime || '21:00';
+    if (manager.lastDaily !== todayKey && nowHm >= want) {
+      manager.lastDaily = todayKey;
+      saveManager();
+      managerAlert('daily', '🌙 আজকের হিসাব\n\n' + mgrDashboardText() + '\n\n' + mgrSuggestText(), 'daily:' + todayKey);
+    }
+  } catch (e) {}
+}
+setInterval(managerHealthCheck, 5 * 60 * 1000).unref();
+setTimeout(managerHealthCheck, 60 * 1000).unref();
+
+
+// ===== Order/Payment status core (admin panel + Manager Bot একই logic) =====
+function setOrderStatusCore(o, target) {
+  if (!o) throw new Error('অর্ডার পাওয়া যায়নি');
+  if (o.status === target) return { already: true, note: '' };
+  if (o.status === 'COMPLETED') throw new Error('এই অর্ডারটি আগেই সম্পন্ন হয়েছে');
+  if (o.status === 'REJECTED') throw new Error('এই অর্ডারটি আগেই বাতিল হয়েছে');
+  if (target === 'COMPLETED' && o.status === 'AWAITING_PAYMENT') throw new Error('এই অর্ডারের পেমেন্ট এখনো হয়নি');
+  let note = '';
+  if (target === 'REJECTED' && o.pay_method === 'Wallet Pay' && o.status === 'PROCESSING' && !o.refunded) {
+    const u = findUserBySub(o.sub) || findUserByEmail(o.email);
+    if (u) {
+      u.balance = Math.round((userBalance(u) + (Number(o.price) || 0)) * 100) / 100;
+      saveUsersLocal(); saveUsersRemote();
+      o.refunded = true;
+      note = 'ওয়ালেটে ৳' + o.price + ' ফেরত দেওয়া হয়েছে';
+    }
+  } else if (target === 'REJECTED' && o.pay_method === 'Instant Pay' && o.status === 'PROCESSING') {
+    note = 'Instant Pay-এর টাকা অটো ফেরত যায় না — কাস্টমারকে ম্যানুয়ালি ফেরত দিতে হবে';
+  }
+  o.status = target;
+  o.history = (Array.isArray(o.history) ? o.history : []).concat([{ status: target.toLowerCase(), at: Date.now() }]);
+  o.updated_at = Date.now();
+  if (target === 'COMPLETED') o.completed_at = Date.now();
+  saveOrders();
+  if (typeof managerAlert === 'function') {
+    if (target === 'COMPLETED') managerAlert('order_completed', '✅ Order completed\n' + o.id + ' · ' + (o.product || '') + ' — ' + (o.package || '') + ' · ৳' + o.price, 'completed:' + o.id);
+    if (target === 'REJECTED') managerAlert('order_completed', '❌ Order rejected\n' + o.id + ' · ' + (o.product || '') + ' — ' + (o.package || '') + ' · ৳' + o.price + (note ? '\n' + note : ''), 'rejected:' + o.id);
+  }
+  return { already: false, note: note };
+}
+function approveManualPaymentCore(p) {
+  if (!p) throw new Error('পেমেন্ট পাওয়া যায়নি');
+  if ((p.source || 'uddoktapay') !== 'manual') throw new Error('শুধু ম্যানুয়াল পেমেন্ট approve করা যায়');
+  if (p.status === 'COMPLETED') return { already: true };
+  if (p.status !== 'PENDING') throw new Error('এই পেমেন্টটি আগেই বাতিল হয়েছে');
+  if (p.transaction_id && payments.some(function (x) { return x !== p && x.status === 'COMPLETED' && String(x.transaction_id || '') === p.transaction_id; })) throw new Error('এই Transaction ID দিয়ে আগেই টাকা যোগ হয়েছে');
+  const u = findUserBySub(p.sub) || findUserByEmail(p.email);
+  if (!u) throw new Error('ইউজার পাওয়া যায়নি');
+  u.balance = Math.round((userBalance(u) + (Number(p.amount) || 0)) * 100) / 100;
+  saveUsersLocal(); saveUsersRemote();
+  p.status = 'COMPLETED';
+  savePayments();
+  return { already: false };
+}
+function rejectManualPaymentCore(p) {
+  if (!p) throw new Error('পেমেন্ট পাওয়া যায়নি');
+  if ((p.source || 'uddoktapay') !== 'manual') throw new Error('শুধু ম্যানুয়াল পেমেন্ট reject করা যায়');
+  if (p.status === 'REJECTED') return { already: true };
+  if (p.status !== 'PENDING') throw new Error('এই পেমেন্টটি আগেই সম্পন্ন হয়েছে');
+  p.status = 'REJECTED';
+  savePayments();
+  return { already: false };
 }
 
 async function handleApi(req, res, pathname) {
@@ -2102,6 +3236,7 @@ async function handleApi(req, res, pathname) {
       payments.unshift({ invoice_id: inv, transaction_id: txid, amount: Math.round(amount), method: mm.name, method_id: mm.id, source: 'manual', sender_number: '', status: 'PENDING', date: Date.now(), sub: sess.sub, email: sess.email || '', name: sess.name || '' });
       if (payments.length > 1000) payments.length = 1000;
       savePayments();
+      if (typeof managerAlert === 'function') managerAlert('payment_pending', '💳 Manual payment pending\n৳' + Math.round(amount) + ' · ' + mm.name + ' · TrxID: ' + txid + '\nCustomer: ' + (sess.name || sess.email || ''), 'paypend:' + inv);
       return sendJson(res, 200, { ok: true, invoice_id: inv });
     }
 
@@ -2119,6 +3254,7 @@ async function handleApi(req, res, pathname) {
       if (FFT_PRODUCTS[String(body.product_key || '')]) await fftEnsureSync();
       const eff = effectiveProduct(String(body.product_key || ''));
       if (!eff) return sendJson(res, 400, { error: 'প্রোডাক্ট পাওয়া যায়নি' });
+      if (eff.enabled === false) return sendJson(res, 400, { error: 'এই প্রোডাক্টটি এখন বন্ধ আছে' });
       const pkgName = String(body.package || '').trim();
       const pkg = eff.packages.filter(function (x) { return x.name === pkgName; })[0];
       if (!pkg) return sendJson(res, 400, { error: 'প্যাকেজ পাওয়া যায়নি, পেজ রিফ্রেশ করে আবার চেষ্টা করুন' });
@@ -2152,6 +3288,7 @@ async function handleApi(req, res, pathname) {
         orders.unshift(order);
         if (orders.length > 1000) orders.length = 1000;
         saveOrders();
+        if (typeof managerAlert === 'function') managerAlert('new_order', '🛒 নতুন paid order (Wallet Pay)\n' + order.id + ' · ' + order.product + ' — ' + order.package + ' · ৳' + order.price + '\nCustomer: ' + (order.name || order.username || ''), 'paid:' + order.id);
         autoDeliver(order);
         return sendJson(res, 200, { ok: true, order: publicOrder(order, false), balance: u.balance });
       }
@@ -2265,11 +3402,85 @@ async function handleApi(req, res, pathname) {
       return res.end(JSON.stringify({ ok: true, user: { name: u.name, email: u.email, picture: u.picture || '' } }));
     }
 
+    if (pathname === '/api/manager/telegram' && req.method === 'POST') {
+      return await handleManagerTelegram(req, res);
+    }
+    if (pathname === '/api/manager/whatsapp' && (req.method === 'GET' || req.method === 'POST')) {
+      const q = new URL(req.url, 'http://x').searchParams;
+      return await handleManagerWhatsApp(req, res, q);
+    }
+
     if (!pathname.startsWith('/api/admin/')) return sendJson(res, 404, { error: 'Not found' });
     if (!isAuthed(req)) return sendJson(res, 401, { error: 'লগইন করুন' });
 
     if (req.method === 'GET' && pathname === '/api/admin/config') {
       return sendJson(res, 200, currentView());
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/manager') {
+      return sendJson(res, 200, { manager: mgrStatus() });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/manager') {
+      const body = await readJson(req, 16 * 1024);
+      if (!manager) loadManager();
+      if (body.action === 'pair_code') {
+        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+        manager.pairHash = crypto.createHash('sha256').update(code).digest('hex');
+        manager.pairAttempts = 0;
+        manager.pairExpires = Date.now() + 15 * 60 * 1000;
+        saveManager();
+        return sendJson(res, 200, { ok: true, code: code, expires: manager.pairExpires, manager: mgrStatus() });
+      }
+      if (body.action === 'unpair') {
+        if (body.channel === 'telegram') { manager.telegramUserId = ''; manager.telegramChatId = ''; }
+        else if (body.channel === 'whatsapp') manager.whatsappNumber = '';
+        saveManager();
+        return sendJson(res, 200, { ok: true, manager: mgrStatus() });
+      }
+      if (body.action === 'set_alerts') {
+        MANAGER_ALERT_TYPES.forEach(function (t) {
+          if (body.alerts && typeof body.alerts[t] === 'boolean') manager.alerts[t] = body.alerts[t];
+        });
+        saveManager();
+        return sendJson(res, 200, { ok: true, manager: mgrStatus() });
+      }
+      if (body.action === 'set_daily') {
+        const hm = String(body.dailyTime || '');
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hm)) return sendJson(res, 400, { error: 'সময় HH:MM format-এ দিন, যেমন 21:00' });
+        manager.dailyTime = hm;
+        saveManager();
+        return sendJson(res, 200, { ok: true, manager: mgrStatus() });
+      }
+      if (body.action === 'test_alert') {
+        const text = '🔔 Manager Bot test alert\nFriend Top-Up site থেকে test পাঠানো হলো।';
+        const results = {};
+        const jobs = [
+          ['telegram', manager.telegramChatId ? tgSend(manager.telegramChatId, text) : Promise.resolve(false)],
+          ['whatsappCloud', manager.whatsappNumber ? waSend(manager.whatsappNumber, text) : Promise.resolve(false)],
+          ['callMeBot', callMeBotSend(text)]
+        ];
+        for (const [name, job] of jobs) {
+          try { results[name] = !!(await job); } catch (e) { results[name] = false; }
+        }
+        mgrAudit({ channel: 'admin', userId: 'admin' }, 'test_alert', JSON.stringify(results));
+        return sendJson(res, 200, { ok: true, results: results, manager: mgrStatus() });
+      }
+      if (body.action === 'set_webhook') {
+        if (!TELEGRAM_BOT_TOKEN) return sendJson(res, 400, { error: 'Render Environment-এ TELEGRAM_BOT_TOKEN বসানো নেই' });
+        const payload = { url: SITE_URL + '/api/manager/telegram', allowed_updates: ['message', 'callback_query'] };
+        if (TELEGRAM_WEBHOOK_SECRET) payload.secret_token = TELEGRAM_WEBHOOK_SECRET;
+        try {
+          const r = await mgrFetchJson(TELEGRAM_API_BASE + '/bot' + TELEGRAM_BOT_TOKEN + '/setWebhook', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          });
+          mgrAudit({ channel: 'admin', userId: 'admin' }, 'set_webhook', 'telegram');
+          return sendJson(res, 200, { ok: true, telegram: r, manager: mgrStatus() });
+        } catch (e) {
+          return sendJson(res, 502, { error: 'Telegram webhook সেট হয়নি — token ঠিক আছে কিনা দেখুন' });
+        }
+      }
+      return sendJson(res, 400, { error: 'ভুল কাজ' });
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/users') {
@@ -2300,31 +3511,8 @@ async function handleApi(req, res, pathname) {
       const target = want === 'COMPLETED' || want === 'COMPLETE' ? 'COMPLETED'
         : want === 'REJECTED' || want === 'REJECT' || want === 'CANCELLED' ? 'REJECTED' : null;
       if (!target) return sendJson(res, 400, { error: 'স্ট্যাটাস ঠিক নেই' });
-      if (o.status === target) return sendJson(res, 200, { ok: true, already: true, order: publicOrder(o, true) });
-      if (o.status === 'COMPLETED') return sendJson(res, 400, { error: 'এই অর্ডারটি আগেই সম্পন্ন হয়েছে' });
-      if (o.status === 'REJECTED') return sendJson(res, 400, { error: 'এই অর্ডারটি আগেই বাতিল হয়েছে' });
-      if (target === 'COMPLETED' && o.status === 'AWAITING_PAYMENT') {
-        return sendJson(res, 400, { error: 'এই অর্ডারের পেমেন্ট এখনো হয়নি' });
-      }
-      let note = '';
-      if (target === 'REJECTED' && o.pay_method === 'Wallet Pay' && o.status === 'PROCESSING' && !o.refunded) {
-        const u = findUserBySub(o.sub) || findUserByEmail(o.email);
-        if (u) {
-          u.balance = Math.round((userBalance(u) + (Number(o.price) || 0)) * 100) / 100;
-          saveUsersLocal();
-          saveUsersRemote();
-          o.refunded = true;
-          note = 'ওয়ালেটে ৳' + o.price + ' ফেরত দেওয়া হয়েছে';
-        }
-      } else if (target === 'REJECTED' && o.pay_method === 'Instant Pay' && o.status === 'PROCESSING') {
-        note = 'Instant Pay-এর টাকা অটো ফেরত যায় না — কাস্টমারকে ম্যানুয়ালি ফেরত দিতে হবে';
-      }
-      o.status = target;
-      o.history = (Array.isArray(o.history) ? o.history : []).concat([{ status: target.toLowerCase(), at: Date.now() }]);
-      o.updated_at = Date.now();
-      if (target === 'COMPLETED') o.completed_at = Date.now();
-      saveOrders();
-      return sendJson(res, 200, { ok: true, order: publicOrder(o, true), note: note });
+      const r = setOrderStatusCore(o, target);
+      return sendJson(res, 200, { ok: true, already: !!r.already, order: publicOrder(o, true), note: r.note || '' });
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/payment-methods') {
@@ -2359,31 +3547,17 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'POST' && pathname === '/api/admin/payments/approve') {
       const body = await readJson(req, 4096);
-      const inv = String(body.invoice_id || '');
-      const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+      const p = payments.filter(function (x) { return x.invoice_id === String(body.invoice_id || ''); })[0];
       if (!p) return sendJson(res, 404, { error: 'পেমেন্ট পাওয়া যায়নি' });
-      if ((p.source || 'uddoktapay') !== 'manual') return sendJson(res, 400, { error: 'শুধু ম্যানুয়াল পেমেন্ট approve করা যায়' });
-      if (p.status !== 'PENDING') return sendJson(res, 400, { error: 'এই পেমেন্টটি আগেই ' + (p.status === 'COMPLETED' ? 'সম্পন্ন' : 'বাতিল') + ' হয়েছে' });
-      if (p.transaction_id && payments.some(function (x) { return x !== p && x.status === 'COMPLETED' && String(x.transaction_id || '') === p.transaction_id; })) return sendJson(res, 400, { error: 'এই Transaction ID দিয়ে আগেই টাকা যোগ হয়েছে' });
-      const u = findUserBySub(p.sub) || findUserByEmail(p.email);
-      if (!u) return sendJson(res, 400, { error: 'ইউজার পাওয়া যায়নি' });
-      u.balance = Math.round((userBalance(u) + (Number(p.amount) || 0)) * 100) / 100;
-      saveUsersLocal();
-      saveUsersRemote();
-      p.status = 'COMPLETED';
-      savePayments();
+      approveManualPaymentCore(p);
       return sendJson(res, 200, { ok: true, payment: publicPayment(p) });
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/payments/reject') {
       const body = await readJson(req, 4096);
-      const inv = String(body.invoice_id || '');
-      const p = payments.filter(function (x) { return x.invoice_id === inv; })[0];
+      const p = payments.filter(function (x) { return x.invoice_id === String(body.invoice_id || ''); })[0];
       if (!p) return sendJson(res, 404, { error: 'পেমেন্ট পাওয়া যায়নি' });
-      if ((p.source || 'uddoktapay') !== 'manual') return sendJson(res, 400, { error: 'শুধু ম্যানুয়াল পেমেন্ট reject করা যায়' });
-      if (p.status !== 'PENDING') return sendJson(res, 400, { error: 'এই পেমেন্টটি আগেই ' + (p.status === 'COMPLETED' ? 'সম্পন্ন' : 'বাতিল') + ' হয়েছে' });
-      p.status = 'REJECTED';
-      savePayments();
+      rejectManualPaymentCore(p);
       return sendJson(res, 200, { ok: true, payment: publicPayment(p) });
     }
 
@@ -2397,11 +3571,28 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'POST' && pathname === '/api/admin/product') {
       const body = await readJson(req, 128 * 1024);
+      const patch = (body.patch && typeof body.patch === 'object') ? body.patch : {};
+      const dyn = findDynamic(String(body.key || ''));
+      if (dyn) {
+        let list = dynamicProducts().map(function (d) { return Object.assign({}, d); });
+        const del = [];
+        if (patch.delete === true) {
+          if (dyn.image) del.push(dyn.image);
+          list = list.filter(function (d) { return d.key !== dyn.key; });
+        } else {
+          const cur = Object.assign({}, dyn);
+          ['name', 'title', 'category', 'fieldLabel', 'packages', 'rules', 'enabled'].forEach(function (f) {
+            if (f in patch && patch[f] !== null && patch[f] !== '') cur[f] = patch[f];
+          });
+          list[list.findIndex(function (d) { return d.key === dyn.key; })] = sanitizeDynamicProduct(cur);
+        }
+        await commit(Object.assign({}, config, { dynamicProducts: list.length ? list : null }), 'Update dynamic product ' + dyn.key, [], del);
+        return sendJson(res, 200, currentView());
+      }
       const p = PRODUCTS.filter(function (x) { return x.key === body.key; })[0];
       if (!p) return sendJson(res, 400, { error: 'প্রোডাক্ট পাওয়া যায়নি' });
-      const patch = (body.patch && typeof body.patch === 'object') ? body.patch : {};
       const cur = Object.assign({}, (config.prod || {})[p.key]);
-      ['name', 'title', 'pill', 'packages', 'rules'].forEach(function (f) {
+      ['name', 'title', 'pill', 'packages', 'rules', 'enabled'].forEach(function (f) {
         if (!(f in patch)) return;
         if (patch[f] === null || patch[f] === '') delete cur[f]; else cur[f] = patch[f];
       });
@@ -2428,8 +3619,9 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === 'POST' && pathname === '/api/admin/upload') {
       const body = await readJson(req, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 1024);
-      if (IMG_KEYS.indexOf(body.kind) === -1) return sendJson(res, 400, { error: 'ভুল ধরন' });
-      const kind = IMAGES[body.kind];
+      const dynKind = typeof body.kind === 'string' && body.kind.indexOf('dyn:') === 0 ? findDynamic(body.kind.slice(4)) : null;
+      if (!dynKind && IMG_KEYS.indexOf(body.kind) === -1) return sendJson(res, 400, { error: 'ভুল ধরন' });
+      const kind = dynKind ? { prefix: 'img-' + dynKind.key } : IMAGES[body.kind];
       const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl || ''));
       if (!m) return sendJson(res, 400, { error: 'শুধু PNG, JPG বা WEBP ছবি দিন' });
       const buf = Buffer.from(m[2], 'base64');
@@ -2437,6 +3629,11 @@ async function handleApi(req, res, pathname) {
       const ext = detectImage(buf);
       if (!ext) return sendJson(res, 400, { error: 'ছবিটা ঠিক নেই' });
       const fname = kind.prefix + '-' + Date.now() + '.' + ext;
+      if (dynKind) {
+        const list = dynamicProducts().map(function (d) { return d.key === dynKind.key ? Object.assign({}, d, { image: fname }) : d; });
+        await commit(Object.assign({}, config, { dynamicProducts: list }), 'Update ' + kind.prefix, [{ name: fname, buf: buf }], dynKind.image ? [dynKind.image] : []);
+        return sendJson(res, 200, currentView());
+      }
       const old = imgGet(config, body.kind);
       const next = Object.assign({}, config);
       imgSet(next, body.kind, fname);
@@ -2510,6 +3707,11 @@ async function handleApi(req, res, pathname) {
       } else if (body.kind === 'banners') {
         del = (config.banners || []).filter(isUploaded);
         next.banners = null;
+      } else if (typeof body.kind === 'string' && body.kind.indexOf('dyn:') === 0) {
+        const dyn = findDynamic(body.kind.slice(4));
+        if (!dyn) return sendJson(res, 400, { error: 'প্রোডাক্ট পাওয়া যায়নি' });
+        if (dyn.image) del = [dyn.image];
+        next.dynamicProducts = dynamicProducts().map(function (d) { return d.key === dyn.key ? Object.assign({}, d, { image: '' }) : d; });
       } else {
         if (IMG_KEYS.indexOf(body.kind) === -1) return sendJson(res, 400, { error: 'ভুল ধরন' });
         const old = imgGet(config, body.kind);

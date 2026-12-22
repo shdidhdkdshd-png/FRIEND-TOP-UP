@@ -396,7 +396,8 @@ var SECTIONS=[
   {id:'orders',title:'Orders',icon:'okc',render:renderOrders},
   {id:'payments',title:'Payments',icon:'wal',render:renderPayments},
   {id:'paymethods',title:'Payment Methods',icon:'pen',render:renderPayMethods},
-  {id:'fftsync',title:'Auto Sync',icon:'okc',render:renderFftSync}
+  {id:'fftsync',title:'Auto Sync',icon:'okc',render:renderFftSync},
+  {id:'manager',title:'Manager Bot',icon:'tg',render:renderManager}
 ];
 
 function openMenu(){
@@ -463,6 +464,74 @@ async function renderFftSync(root){
   load();
   var iv=setInterval(function(){if(!document.body.contains(box)){clearInterval(iv);return}load()},60000);
 }
+
+async function renderManager(root){
+  var box=document.createElement('div');root.appendChild(box);
+  function yn(v){return v?'✅':'⛔'}
+  async function act(body,btn){
+    if(btn)btn.disabled=true;
+    try{
+      var r=await api('/api/admin/manager',body);
+      if(r.code)toast('Pairing code: '+r.code+' (১৫ মিনিট)','ok');
+      else if(r.results)toast('Test alert: Telegram '+(r.results.telegram?'✅':'⛔')+' · WhatsApp '+(r.results.whatsappCloud?'✅':'⛔')+' · CallMeBot '+(r.results.callMeBot?'✅':'⛔'),'ok');
+      else toast('Saved','ok');
+      load(r.code);
+      return r;
+    }catch(e){toast(e.message,'bad');if(btn)btn.disabled=false}
+  }
+  async function load(keepCode){
+    try{
+      var d=await api('/api/admin/manager');
+      var m=d.manager||{},tg=m.telegram||{},wa=m.whatsappCloud||{},cm=m.callMeBot||{};
+      var labels={new_order:'নতুন paid order',order_completed:'Order completed/rejected',auto_failed:'Auto delivery fail',payment_pending:'Manual payment pending',stuck:'আটকে থাকা order',health:'Site/supplier সমস্যা',daily:'রাতের হিসাব'};
+      var h='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('tg')+'</span><div class="sc-t">Manager Bot<small>Telegram + WhatsApp দিয়ে পুরো site control</small></div></div><div class="u-list">';
+      h+='<div class="u-row"><span class="u-inf"><b>'+yn(tg.configured)+' Telegram bot</b><small>'+(tg.configured?'TELEGRAM_BOT_TOKEN বসানো আছে':'Render-এ TELEGRAM_BOT_TOKEN বসান')+' · Webhook secret '+yn(tg.webhookSecret)+' · Paired '+yn(tg.paired)+'</small></span></div>';
+      h+='<div class="u-row"><span class="u-inf"><b>'+yn(wa.configured)+' WhatsApp Cloud (command + alert)</b><small>'+(wa.configured?'Meta env বসানো আছে':'Meta setup + WHATSAPP_* env লাগবে')+' · App secret '+yn(wa.appSecret)+' · Paired '+yn(wa.paired)+'</small><small>Webhook: '+esc(wa.webhookUrl||'')+'</small></span></div>';
+      h+='<div class="u-row"><span class="u-inf"><b>'+yn(cm.configured)+' CallMeBot WhatsApp alert (শুধু alert)</b><small>'+(cm.configured?'CALLMEBOT_PHONE + APIKEY বসানো আছে':'Free activation করে CALLMEBOT_PHONE + CALLMEBOT_APIKEY বসান')+'</small></span></div>';
+      h+='<p class="u-note" style="margin:12px 0 6px"><b>Pairing</b> — code নিয়ে Telegram/WhatsApp-এ bot-কে পাঠান: <b>/pair CODE</b> (১৫ মিনিটের মধ্যে)। শুধু paired নম্বর/ID-ই command দিতে পারবে।</p>';
+      if(keepCode)h+='<div class="u-total">Code: '+esc(keepCode)+'</div>';
+      h+='<div class="btns"><button type="button" class="btn sm" id="mgPair">Pairing code নিন</button>'+
+         '<button type="button" class="btn ghost sm" id="mgWebhook">Telegram webhook সেট করুন</button>'+
+         '<button type="button" class="btn ghost sm" id="mgTest">Test alert পাঠান</button></div>';
+      if(tg.paired||wa.paired){
+        h+='<div class="btns">'+(tg.paired?'<button type="button" class="btn danger sm" id="mgUnTg">Telegram unpair</button>':'')+
+           (wa.paired?'<button type="button" class="btn danger sm" id="mgUnWa">WhatsApp unpair</button>':'')+'</div>';
+      }
+      h+='<p class="u-note" style="margin:16px 0 6px"><b>Alerts</b></p>';
+      Object.keys(labels).forEach(function(k){
+        h+='<label class="u-row" style="cursor:pointer"><span class="u-inf"><b>'+esc(labels[k])+'</b></span><input type="checkbox" data-alert="'+k+'" '+((m.alerts||{})[k]!==false?'checked':'')+' style="width:20px;height:20px"></label>';
+      });
+      h+='<div class="btns"><button type="button" class="btn sm" id="mgAlerts">Alert setting সেভ</button></div>';
+      h+='<p class="u-note" style="margin:16px 0 6px"><b>রাতের হিসাবের সময়</b> (Asia/Dhaka)</p>'+
+         '<div style="display:flex;gap:8px"><input class="inp" id="mgDaily" type="time" value="'+esc(m.dailyTime||'21:00')+'" style="max-width:160px">'+
+         '<button type="button" class="btn sm" id="mgDailySave">সেভ</button></div>';
+      h+='<p class="u-note" style="margin:16px 0 6px"><b>Bot audit log</b> (শেষ কাজগুলো)</p>';
+      var audit=m.audit||[];
+      h+=audit.length?audit.slice(0,30).map(function(a){
+        return '<div class="u-row"><span class="u-inf"><b>'+esc(a.action)+'</b><small>'+esc(a.channel)+' · '+esc(a.detail||'')+'</small></span><span class="rn">'+esc(fmtTs(a.at))+'</span></div>';
+      }).join(''):'<p class="u-empty">এখনো bot দিয়ে কোনো কাজ হয়নি।</p>';
+      h+='<p class="u-note" style="margin-top:12px">Render free instance ঘুমালে ভিতরের timer থামে — keep-warm hook-ই site জাগিয়ে রাখে, bot message এলেও server জাগে। WhatsApp Cloud-এ Meta-র ২৪ ঘণ্টার window / per-message খরচ লাগতে পারে; CallMeBot শুধু নিজের নম্বরে alert পাঠায়, command নেয় না।</p>';
+      h+='</div></div>';
+      box.innerHTML=h;
+      $('#mgPair',box).onclick=function(){act({action:'pair_code'},this)};
+      $('#mgWebhook',box).onclick=function(){act({action:'set_webhook'},this)};
+      $('#mgTest',box).onclick=function(){act({action:'test_alert'},this)};
+      var unTg=$('#mgUnTg',box);if(unTg)unTg.onclick=function(){if(confirm('Telegram unpair করবেন?'))act({action:'unpair',channel:'telegram'},this)};
+      var unWa=$('#mgUnWa',box);if(unWa)unWa.onclick=function(){if(confirm('WhatsApp unpair করবেন?'))act({action:'unpair',channel:'whatsapp'},this)};
+      $('#mgAlerts',box).onclick=function(){
+        var alerts={};
+        box.querySelectorAll('[data-alert]').forEach(function(c){alerts[c.getAttribute('data-alert')]=c.checked});
+        act({action:'set_alerts',alerts:alerts},this);
+      };
+      $('#mgDailySave',box).onclick=function(){act({action:'set_daily',dailyTime:$('#mgDaily',box).value},this)};
+    }catch(e){
+      box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('tg')+'</span><div class="sc-t">Manager Bot</div></div><div class="u-list"><p class="u-empty">লোড করা যায়নি: '+esc(e.message)+'</p></div></div>';
+    }
+  }
+  box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('tg')+'</span><div class="sc-t">Manager Bot<small>Telegram + WhatsApp দিয়ে পুরো site control</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
+  load();
+}
+
 async function renderUsers(root){
   var box=document.createElement('div');root.appendChild(box);
   box.innerHTML='<div class="sc"><div class="sc-h"><span class="sc-ic">'+icon('user')+'</span><div class="sc-t">Users<small>Google দিয়ে যারা লগইন করেছে</small></div></div><div class="u-list">লোড হচ্ছে…</div></div>';
@@ -797,6 +866,12 @@ function imageCard(o){
 
   function showCurrent(){
     pending=null;saveBtn.disabled=true;
+    if(o.src!==undefined){
+      im.src=o.src;
+      tag.textContent=o.custom?'Current':'Default';
+      rstBtn.style.display=o.custom?'':'none';
+      return;
+    }
     var I=state.cfg.images[o.key];
     im.src=I.src||I.def;
     tag.textContent=I.custom?'Current':'Default';
@@ -852,7 +927,7 @@ function drawSite(){
   if(!siteRoot||!document.body.contains(siteRoot))return;
   var c=state.cfg,I=c.images,logo=I.logo.src||I.logo.def,bn=c.banners,q=c.quick,P=c.products;
   if(prevIdx>=bn.length)prevIdx=0;
-  function pc(p){var im=I[p.img];return '<div class="ed"><div class="s-card" data-prod="'+p.key+'"><div class="im"><img src="'+esc(im.src||im.def)+'" alt="" loading="lazy" decoding="async"></div><div class="cl">'+esc(p.name)+'</div></div>'+pen('Edit '+p.name,'p:'+p.key,true)+'</div>'}
+  function pc(p){var src=p.imageSrc||(I[p.img]?(I[p.img].src||I[p.img].def):'');return '<div class="ed"><div class="s-card" data-prod="'+p.key+'"><div class="im"><img src="'+esc(src)+'" alt="" loading="lazy" decoding="async"></div><div class="cl">'+esc(p.name)+(p.enabled===false?' (বন্ধ)':'')+'</div></div>'+pen('Edit '+p.name,'p:'+p.key,true)+'</div>'}
   function sec(id){return '<div class="ed s-sec"><i></i><h3>'+esc(tv(id))+'</h3>'+pen('Edit title','t:'+id)+'</div>'}
   var top=P.filter(function(p){return p.key!=='uc'}),uc=P.filter(function(p){return p.key==='uc'});
   var h='';
@@ -1068,7 +1143,7 @@ function drawProduct(b,key){
   }
 
   /* 1. Picture */
-  b.appendChild(imageCard({key:p.img,num:n++,title:'Picture',round:false,maxDim:800,square:true,
+  b.appendChild(imageCard({key:p.dynamic?('dyn:'+p.key):p.img,src:p.dynamic?p.imageSrc:undefined,custom:p.dynamic?!!(p.imageSrc&&p.imageSrc.indexOf('/uploads/')===0):undefined,num:n++,title:'Picture',round:false,maxDim:800,square:true,
     desc:'Shown on the home card and at the top of this page. It is cropped to a square (1:1) automatically.',
     hint:'বর্গাকার (১:১) ছবি ভালো দেখায় — PNG / JPG / WEBP, সর্বোচ্চ ৩MB, ছবি দিলেই সঙ্গে সঙ্গে সেভ হবে',after:refresh}));
 
@@ -1081,9 +1156,19 @@ function drawProduct(b,key){
     '<div class="btns"><button type="button" class="btn sm" id="pDet">'+ic('save')+'Save names</button></div>';
   b.appendChild(d);
   $('#pName',d).value=p.name;$('#pTitle',d).value=p.title;$('#pPill',d).value=p.pill;
+  if(p.dynamic){
+    $('.sc-b',d).insertAdjacentHTML('beforeend',
+      '<label class="lb">Category</label><input class="inp" id="pCat" maxlength="60">'+
+      '<label class="lb">Customer field</label><input class="inp" id="pField" maxlength="80">');
+    $('#pCat',d).value=p.category||'';$('#pField',d).value=p.fieldLabel||'';
+  }
+  $('.sc-b',d).insertAdjacentHTML('beforeend',
+    '<label class="lb" style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="pEnabled" '+(p.enabled!==false?'checked':'')+' style="width:20px;height:20px"> Product চালু (home-এ দেখাবে, order নেবে)</label>');
   $('#pDet',d).onclick=function(){
     var df=p.defaults,v=function(id,def){var x=$(id,d).value.trim();return (!x||x===def)?null:x};
-    patch({name:v('#pName',df.name),title:v('#pTitle',df.title),pill:v('#pPill',df.pill)});
+    var body={name:v('#pName',df.name),title:v('#pTitle',df.title),pill:v('#pPill',df.pill),enabled:$('#pEnabled',d).checked};
+    if(p.dynamic){body.name=$('#pName',d).value.trim();body.title=$('#pTitle',d).value.trim();body.category=$('#pCat',d).value.trim();body.fieldLabel=$('#pField',d).value.trim()}
+    patch(body);
   };
 
   /* 3. Packages & prices */
@@ -1160,8 +1245,19 @@ function drawProduct(b,key){
     drawRl();
   }
 
+  if(p.dynamic){
+    var dz=sc(null,'trash','Delete this product','Bot দিয়ে add করা product site থেকে মুছে যাবে','danger');
+    $('.sc-b',dz).innerHTML='<button type="button" class="btn danger block">'+ic('trash')+'Delete product</button>';
+    $('button',dz).onclick=async function(){
+      if(!confirm('এই product পুরো delete হবে। Continue?'))return;
+      b.classList.add('busy');
+      try{state.cfg=await api('/api/admin/product',{key:key,patch:{delete:true}});toast('Product delete হয়েছে','ok');closeSheet();drawSite()}
+      catch(e){toast(e.message,'bad');b.classList.remove('busy')}
+    };
+    b.appendChild(dz);
+  }
   /* Reset everything */
-  if(p.anyCustom){
+  if(p.anyCustom&&!p.dynamic){
     var z=sc(null,'undo','Reset this product','Removes all your changes for this product','danger');
     $('.sc-b',z).innerHTML='<button type="button" class="btn danger block">'+ic('undo')+'Restore names, packages and rules to default</button>';
     $('button',z).onclick=async function(){
