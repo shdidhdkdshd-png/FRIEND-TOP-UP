@@ -1,9 +1,9 @@
 {
-  "telegramUserId": "",
-  "telegramChatId": "",
+  "telegramUserId": "8313114922",
+  "telegramChatId": "8313114922",
   "whatsappNumber": "",
-  "pairHash": "48642bca9e8a10bfc671c1ecfbcb6f6f24c6d2146112ce280f4103084aeb926d",
-  "pairExpires": 1797972946660,
+  "pairHash": "",
+  "pairExpires": 0,
   "pairAttempts": 0,
   "alerts": {
     "new_order": true,
@@ -28,5 +28,5 @@
     "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1797970560568
   },
   "lastDaily": "",
-  "lastHealthAt": 1797971914345
+  "lastHealthAt": 1797972454345
 }
