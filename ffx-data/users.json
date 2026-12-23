@@ -1,6 +1,20 @@
 {
   "users": [
     {
+      "sub": "pw:sjsusjks",
+      "username": "sjsusjks",
+      "email": "j8036258j7@gmail.com",
+      "name": "sjsusjks",
+      "picture": "",
+      "passHash": "ddf2a87d840b563ca65f37bd7639efc2d173057a5bdcb8ec3daf7198ce7495b3953b0120994d988c514d765bc3e564f2aa897876bda8b9359d29efe9b07b2409",
+      "salt": "e00b200b66b02dac09dfa4c7bf622ded",
+      "method": "password",
+      "firstSeen": 1798065069881,
+      "lastSeen": 1798065069881,
+      "logins": 1,
+      "balance": 0
+    },
+    {
       "sub": "pw:jozjzj",
       "username": "jozjzj",
       "email": "jcjdbdjdjd@gmail.com",
