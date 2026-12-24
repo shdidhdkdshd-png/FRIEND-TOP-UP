@@ -32,9 +32,10 @@
     }
   ],
   "alerted": {
-    "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1798104231642,
-    "daily:2026-12-23": 1798038005861
+    "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1798125914024,
+    "daily:2026-12-23": 1798038005861,
+    "daily:2026-12-24": 1798125914028
   },
-  "lastDaily": "2026-12-23",
-  "lastHealthAt": 1798104231642
+  "lastDaily": "2026-12-24",
+  "lastHealthAt": 1798125914024
 }
