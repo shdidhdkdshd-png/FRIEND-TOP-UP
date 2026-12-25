@@ -1,66 +1,10 @@
 {
-  "at": 1798207656735,
+  "at": 1798214845618,
   "ok": true,
   "error": "",
   "added": [],
   "updated": [],
-  "removed": [
-    {
-      "product": "uid",
-      "name": "25 Diamond",
-      "price": 22
-    },
-    {
-      "product": "uid",
-      "name": "50 Diamond",
-      "price": 40
-    },
-    {
-      "product": "uid",
-      "name": "100 Diamond",
-      "price": 75
-    },
-    {
-      "product": "uid",
-      "name": "240 Diamond",
-      "price": 165
-    },
-    {
-      "product": "uid",
-      "name": "505 Diamond",
-      "price": 346
-    },
-    {
-      "product": "uid",
-      "name": "WEEKLY",
-      "price": 165
-    },
-    {
-      "product": "wm",
-      "name": "WEEKLY",
-      "price": 165
-    },
-    {
-      "product": "wm",
-      "name": "2X WEEKLY",
-      "price": 330
-    },
-    {
-      "product": "wm",
-      "name": "3X WEEKLY",
-      "price": 495
-    },
-    {
-      "product": "wm",
-      "name": "4X WEEKLY",
-      "price": 652
-    },
-    {
-      "product": "wm",
-      "name": "5X WEEKLY",
-      "price": 817
-    }
-  ],
+  "removed": [],
   "gone": [
     {
       "product": "uid",
