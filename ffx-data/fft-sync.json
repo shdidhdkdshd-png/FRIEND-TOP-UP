@@ -1,16 +1,10 @@
 {
-  "at": 1798180260426,
+  "at": 1798182286848,
   "ok": true,
   "error": "",
   "added": [],
   "updated": [],
-  "removed": [
-    {
-      "product": "uid",
-      "name": "25 Diamond",
-      "price": 22
-    }
-  ],
+  "removed": [],
   "gone": [
     {
       "product": "uid",
