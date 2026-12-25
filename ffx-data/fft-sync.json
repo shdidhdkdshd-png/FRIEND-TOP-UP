@@ -1,19 +1,26 @@
 {
-  "at": 1798178843951,
+  "at": 1798180260426,
   "ok": true,
   "error": "",
   "added": [],
   "updated": [],
-  "removed": [],
-  "gone": [],
+  "removed": [
+    {
+      "product": "uid",
+      "name": "25 Diamond",
+      "price": 22
+    }
+  ],
+  "gone": [
+    {
+      "product": "uid",
+      "name": "25 Diamond",
+      "price": 22
+    }
+  ],
   "unavailable": [],
   "packages": {
     "uid": [
-      {
-        "name": "25 Diamond",
-        "label": "25 Diamond",
-        "price": 22
-      },
       {
         "name": "50 Diamond",
         "label": "50 Diamond",
