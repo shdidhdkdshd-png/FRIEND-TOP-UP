@@ -32,13 +32,14 @@
     }
   ],
   "alerted": {
-    "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1798191314632,
+    "payold:MAN-MXYB8G6K-9C7410,MAN-MXYB3R7D-408439": 1798214902752,
     "daily:2026-12-23": 1798038005861,
     "daily:2026-12-24": 1798125914028,
     "paid:ORD-231809": 1798126819870,
     "autofail:ORD-231809:FreFireTopup অটো ডেলিভারি হয়নি (insufficient_balance) — ম্যানুয়ালি দেখুন": 1798126820906,
-    "completed:ORD-231809": 1798127210853
+    "completed:ORD-231809": 1798127210853,
+    "daily:2026-12-25": 1798214902757
   },
-  "lastDaily": "2026-12-24",
-  "lastHealthAt": 1798191314632
+  "lastDaily": "2026-12-25",
+  "lastHealthAt": 1798214902752
 }
