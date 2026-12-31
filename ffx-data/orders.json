@@ -18,7 +18,7 @@
           "value": "4299503749"
         }
       ],
-      "status": "PROCESSING",
+      "status": "COMPLETED",
       "invoice_id": "",
       "transaction_id": "",
       "refunded": false,
@@ -30,12 +30,16 @@
         {
           "status": "auto_skipped",
           "at": 1798711174317
+        },
+        {
+          "status": "completed",
+          "at": 1798711293155
         }
       ],
       "created_at": 1798711173526,
-      "updated_at": 1798711174317,
+      "updated_at": 1798711293155,
       "paid_at": 1798711173526,
-      "completed_at": 0,
+      "completed_at": 1798711293155,
       "auto_note": "FreFireTopup API-তে এই প্যাকেজ মেলেনি — ম্যানুয়াল ডেলিভারি"
     },
     {
