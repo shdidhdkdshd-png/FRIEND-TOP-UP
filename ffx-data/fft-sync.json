@@ -1,24 +1,8 @@
 {
-  "at": 1798905216104,
+  "at": 1798908132544,
   "ok": true,
   "error": "",
-  "added": [
-    {
-      "product": "uid",
-      "name": "505 Diamond",
-      "price": 346
-    },
-    {
-      "product": "wm",
-      "name": "4X WEEKLY",
-      "price": 652
-    },
-    {
-      "product": "wm",
-      "name": "5X WEEKLY",
-      "price": 817
-    }
-  ],
+  "added": [],
   "updated": [],
   "removed": [],
   "gone": [
